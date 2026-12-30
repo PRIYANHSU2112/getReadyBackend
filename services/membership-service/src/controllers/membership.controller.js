@@ -1,6 +1,11 @@
 import { ApiResponse, HttpStatus, AppError, ErrorCodes } from '@getready/errors';
 import { membershipService as defaultMembershipService } from '../services/membership.service.js';
 
+// Identity comes only from the gateway-verified header, never from the request body or query (S11).
+const verifiedUserId = (req) => req.headers['x-user-id'] || req.user?.id || null;
+const ADMIN_ROLES = new Set(['admin', 'super_admin', 'ops', 'support']);
+const isAdmin = (req) => ADMIN_ROLES.has(String(req.headers['x-user-role'] || '').toLowerCase());
+
 export class MembershipController {
   constructor(membershipService = defaultMembershipService) {
     this.membershipService = membershipService;
@@ -13,8 +18,18 @@ export class MembershipController {
     return ApiResponse.success(res, plans, 'Active membership plans fetched successfully');
   };
 
+  /** Server-side price of the caller's pending subscription; payment-service charges exactly this (F6). */
+  subscriptionPayable = async (req, res) => {
+    const userId = verifiedUserId(req);
+    if (!userId) {
+      throw new AppError('Authentication required', HttpStatus.UNAUTHORIZED, ErrorCodes.UNAUTHORIZED);
+    }
+    const result = await this.membershipService.getPayableAmount(req.params.subscriptionId, userId);
+    return ApiResponse.success(res, result, 'Subscription payable amount');
+  };
+
   getMyStatus = async (req, res) => {
-    const userId = req.headers['x-user-id'] || req.user?.id || req.query.userId;
+    const userId = verifiedUserId(req);
     if (!userId) {
       throw new AppError('Authentication required to view membership status', HttpStatus.UNAUTHORIZED, ErrorCodes.UNAUTHORIZED);
     }
@@ -24,7 +39,7 @@ export class MembershipController {
   };
 
   subscribe = async (req, res) => {
-    const userId = req.body.userId || req.headers['x-user-id'] || req.user?.id;
+    const userId = verifiedUserId(req);
     if (!userId) {
       throw new AppError('Customer identity required to subscribe', HttpStatus.UNAUTHORIZED, ErrorCodes.UNAUTHORIZED);
     }
@@ -41,7 +56,7 @@ export class MembershipController {
   };
 
   calculateBenefits = async (req, res) => {
-    const userId = req.body.userId || req.headers['x-user-id'] || req.user?.id || null;
+    const userId = verifiedUserId(req);
 
     const benefits = await this.membershipService.calculateCartBenefits({
       userId,
@@ -55,7 +70,7 @@ export class MembershipController {
   };
 
   cancel = async (req, res) => {
-    const userId = req.headers['x-user-id'] || req.user?.id || req.body.userId;
+    const userId = verifiedUserId(req);
     if (!userId) {
       throw new AppError('Authentication required', HttpStatus.UNAUTHORIZED, ErrorCodes.UNAUTHORIZED);
     }
@@ -70,7 +85,7 @@ export class MembershipController {
   };
 
   addFamilyMember = async (req, res) => {
-    const userId = req.headers['x-user-id'] || req.user?.id || req.body.userId;
+    const userId = verifiedUserId(req);
     if (!userId) {
       throw new AppError('Authentication required', HttpStatus.UNAUTHORIZED, ErrorCodes.UNAUTHORIZED);
     }
@@ -84,7 +99,7 @@ export class MembershipController {
   };
 
   claimEntitlement = async (req, res) => {
-    const userId = req.headers['x-user-id'] || req.user?.id || req.body.userId;
+    const userId = verifiedUserId(req);
     if (!userId) {
       throw new AppError('Authentication required', HttpStatus.UNAUTHORIZED, ErrorCodes.UNAUTHORIZED);
     }
@@ -174,7 +189,8 @@ export class MembershipController {
   };
 
   getLoyaltyLedger = async (req, res) => {
-    const userId = req.query.userId || req.headers['x-user-id'];
+    // Admins may inspect any user's ledger; customers only their own (S11).
+    const userId = isAdmin(req) && req.query.userId ? req.query.userId : verifiedUserId(req);
     const result = await this.membershipService.getLoyaltyLedger(userId, req.query);
     return ApiResponse.success(res, result, 'Loyalty ledger retrieved successfully');
   };

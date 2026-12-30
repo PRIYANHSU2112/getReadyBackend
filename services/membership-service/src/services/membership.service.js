@@ -95,6 +95,22 @@ export class MembershipService {
     };
   }
 
+  async getPayableAmount(subscriptionId, userId) {
+    const { items } = await this.membershipRepo.findSubscriptions({ subscriptionId, userId: String(userId) }, { limit: 1 });
+    const subscription = items[0];
+    if (!subscription) {
+      throw new AppError('Subscription not found', HttpStatus.NOT_FOUND, ErrorCodes.NOT_FOUND);
+    }
+    if (subscription.status !== 'PENDING_PAYMENT') {
+      throw new AppError('This subscription is not awaiting payment', HttpStatus.CONFLICT, 'SUBSCRIPTION_NOT_PAYABLE');
+    }
+    const plan = await this.membershipRepo.findPlanById(subscription.planId);
+    if (!plan || !(Number(plan.price) > 0)) {
+      throw new AppError('Plan price unavailable', HttpStatus.CONFLICT, 'SUBSCRIPTION_NOT_PAYABLE');
+    }
+    return { subscriptionId, amount: Number(plan.price), currency: 'INR', planCode: plan.planCode };
+  }
+
   /**
    * Authoritative activation upon verified payment webhook
    */

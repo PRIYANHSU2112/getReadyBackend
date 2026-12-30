@@ -192,12 +192,23 @@ export class PackageRepository {
     return PackageModel.create(data);
   }
 
-  async findPublic() {
-    return PackageModel.find({ isActive: true, status: 'APPROVED', deletedAt: null }).sort({ createdAt: -1 }).lean();
+  // `type`: 'CUSTOM' → build-your-own packages; 'FIXED' → everything else (legacy rows have no type).
+  static typeFilter(type) {
+    if (type === 'CUSTOM') return { packageType: 'CUSTOM' };
+    if (type === 'FIXED') return { packageType: { $ne: 'CUSTOM' } };
+    return {};
   }
 
-  async findPublicByCategory(categoryId) {
-    return PackageModel.find({ categoryId, isActive: true, status: 'APPROVED', deletedAt: null }).sort({ createdAt: -1 }).lean();
+  async findPublic(type) {
+    return PackageModel.find({ isActive: true, status: 'APPROVED', deletedAt: null, ...PackageRepository.typeFilter(type) })
+      .sort({ selectCount: 1, createdAt: -1 })
+      .lean();
+  }
+
+  async findPublicByCategory(categoryId, type) {
+    return PackageModel.find({ categoryId, isActive: true, status: 'APPROVED', deletedAt: null, ...PackageRepository.typeFilter(type) })
+      .sort({ selectCount: 1, createdAt: -1 })
+      .lean();
   }
 
   async findPublicBySlug(slug) {

@@ -2,6 +2,7 @@ import http from 'http';
 import { logger } from '@getready/logger';
 import { config } from './config/index.js';
 import { createApp } from './app.js';
+import { attachSocketServer } from './realtime/socketServer.js';
 
 let server;
 
@@ -9,6 +10,7 @@ async function bootstrap() {
   try {
     const app = createApp();
     server = http.createServer(app);
+    attachSocketServer(server);
 
     server.listen(config.port, () => {
       logger.info(

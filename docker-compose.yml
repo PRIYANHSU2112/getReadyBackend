@@ -21,6 +21,7 @@ volumes:
   prometheus_data:
   grafana_data:
   loki_data:
+  promtail_data:
   uploads_data:
 
 services:
@@ -143,6 +144,7 @@ services:
     volumes:
       - ./monitoring/promtail/promtail-config.yml:/etc/promtail/config.yml:ro
       - /var/run/docker.sock:/var/run/docker.sock:ro
+      - promtail_data:/var/log
     command: -config.file=/etc/promtail/config.yml
     depends_on:
       - loki
@@ -160,11 +162,11 @@ services:
     container_name: getready-api-gateway
     restart: unless-stopped
     ports:
-      - '3000:3000'
-      - '8080:3000'
+      - '3080:3080'
     environment:
       NODE_ENV: ${NODE_ENV:-development}
-      PORT: 3000
+      PORT: 3080
+      GATEWAY_PORT: 3080
       APP_NAME: getready-api-gateway
       APP_URL: ${APP_URL:-http://localhost:3000}
       AUTH_SERVICE_URL: http://auth-service:3001
@@ -177,6 +179,7 @@ services:
       WALLET_SERVICE_URL: http://wallet-service:3008
       NOTIFICATION_SERVICE_URL: http://notification-service:3009
       CONTENT_SERVICE_URL: http://content-service:3010
+      MEMBERSHIP_SERVICE_URL: http://membership-service:3011
       WORKER_SERVICE_URL: http://worker-service:3011
       DATABASE_URI: ${DATABASE_URI}
       JWT_SECRET: ${JWT_SECRET:-getready_dev_super_secret_jwt_key_2026_at_least_32_characters}
@@ -226,6 +229,25 @@ services:
       REDIS_HOST: redis
       REDIS_PORT: 6379
       REDIS_ENABLED: ${REDIS_ENABLED:-false}
+      OTP_TTL_SECONDS: ${OTP_TTL_SECONDS:-300}
+      OTP_LENGTH: ${OTP_LENGTH:-6}
+      OTP_MAX_ATTEMPTS: ${OTP_MAX_ATTEMPTS:-5}
+      OTP_RESEND_COOLDOWN_SECONDS: ${OTP_RESEND_COOLDOWN_SECONDS:-30}
+      OTP_MAX_RESENDS_PER_HOUR: ${OTP_MAX_RESENDS_PER_HOUR:-3}
+      SMS_PROVIDER: ${SMS_PROVIDER:-msg91}
+      MSG91_AUTH_KEY: ${MSG91_AUTH_KEY:-}
+      MSG91_HOST: ${MSG91_HOST:-api.msg91.com}
+      MSG91_FLOW_PATH: ${MSG91_FLOW_PATH:-/api/v5/flow/}
+      MSG91_FLOW_ID: ${MSG91_FLOW_ID:-}
+      MSG91_SENDER: ${MSG91_SENDER:-}
+      MSG91_COUNTRY_CODE: ${MSG91_COUNTRY_CODE:-91}
+      MSG_KEY: ${MSG_KEY:-}
+      OTP_APP_HASH: ${OTP_APP_HASH:-}
+      OTP_APP_HASH_CUSTOMER: ${OTP_APP_HASH_CUSTOMER:-}
+      OTP_APP_HASH_BEAUTICIAN: ${OTP_APP_HASH_BEAUTICIAN:-}
+      DEV_DUMMY_OTP_ENABLED: ${DEV_DUMMY_OTP_ENABLED:-false}
+      DEV_DUMMY_OTP_PHONE: ${DEV_DUMMY_OTP_PHONE:-}
+      DEV_DUMMY_OTP_CODE: ${DEV_DUMMY_OTP_CODE:-}
       LOG_LEVEL: ${LOG_LEVEL:-debug}
     depends_on:
       - rabbitmq
@@ -336,7 +358,16 @@ services:
       REDIS_ENABLED: ${REDIS_ENABLED:-false}
       USER_SERVICE_URL: http://user-service:3002
       CATALOG_SERVICE_URL: http://catalog-service:3004
+      CART_SERVICE_URL: http://cart-service:3006
       BEAUTICIAN_SERVICE_URL: http://beautician-service:3003
+      # Checkout charges/refunds the Glow Wallet directly; without this every wallet debit failed.
+      WALLET_SERVICE_URL: http://wallet-service:3008
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+      AWS_REGION: ${AWS_REGION:-sgp1}
+      AWS_BUCKET_NAME: ${AWS_BUCKET_NAME:-satyakabir-bucket}
+      AWS_ENDPOINT: ${AWS_ENDPOINT:-${AWS_S3_ENDPOINT:-https://sgp1.digitaloceanspaces.com}}
+      AWS_S3_ENDPOINT: ${AWS_S3_ENDPOINT:-${AWS_ENDPOINT:-https://sgp1.digitaloceanspaces.com}}
       LOG_LEVEL: ${LOG_LEVEL:-debug}
     depends_on:
       - redis
@@ -358,6 +389,7 @@ services:
       CATALOG_SERVICE_URL: http://catalog-service:3004
       USER_SERVICE_URL: http://user-service:3002
       WALLET_SERVICE_URL: http://wallet-service:3008
+      MEMBERSHIP_SERVICE_URL: http://membership-service:3011
       REDIS_HOST: redis
       REDIS_PORT: 6379
       REDIS_ENABLED: ${REDIS_ENABLED:-false}
@@ -372,6 +404,8 @@ services:
     container_name: getready-payment-service
     restart: unless-stopped
     environment:
+      BOOKING_SERVICE_URL: http://booking-service:3005
+      MEMBERSHIP_SERVICE_URL: http://membership-service:3011
       NODE_ENV: ${NODE_ENV:-development}
       PORT: 3007
       DATABASE_URI: ${DATABASE_URI}
@@ -380,8 +414,8 @@ services:
       REDIS_HOST: redis
       REDIS_PORT: 6379
       REDIS_ENABLED: ${REDIS_ENABLED:-false}
-      RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID:-rzp_test_SwGnzVleE55oE8}
-      RAZORPAY_KEY_SECRET: ${RAZORPAY_KEY_SECRET:-wg33MCoTYvfPf28NHg5uK6Qi}
+      RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID}
+      RAZORPAY_KEY_SECRET: ${RAZORPAY_KEY_SECRET}
       RAZORPAY_WEBHOOK_SECRET: ${RAZORPAY_WEBHOOK_SECRET:-}
       LOG_LEVEL: ${LOG_LEVEL:-debug}
     depends_on:
@@ -404,8 +438,8 @@ services:
       REDIS_HOST: redis
       REDIS_PORT: 6379
       REDIS_ENABLED: ${REDIS_ENABLED:-false}
-      RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID:-rzp_test_SwGnzVleE55oE8}
-      RAZORPAY_KEY_SECRET: ${RAZORPAY_KEY_SECRET:-wg33MCoTYvfPf28NHg5uK6Qi}
+      RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID}
+      RAZORPAY_KEY_SECRET: ${RAZORPAY_KEY_SECRET}
       RAZORPAY_WEBHOOK_SECRET: ${RAZORPAY_WEBHOOK_SECRET:-}
       LOG_LEVEL: ${LOG_LEVEL:-debug}
     depends_on:
@@ -444,6 +478,7 @@ services:
     volumes:
       - uploads_data:/app/uploads
     environment:
+      BOOKING_SERVICE_URL: http://booking-service:3005
       NODE_ENV: ${NODE_ENV:-development}
       PORT: 3010
       DATABASE_URI: ${DATABASE_URI}
@@ -481,5 +516,38 @@ services:
     depends_on:
       - rabbitmq
       - redis
+    networks:
+      - getready-network
+
+  membership-service:
+    build:
+      context: .
+      dockerfile: services/membership-service/Dockerfile
+    container_name: getready-membership-service
+    restart: unless-stopped
+    volumes:
+      - ./services/membership-service:/app/services/membership-service
+      - ./packages:/app/packages
+    environment:
+      NODE_ENV: ${NODE_ENV:-development}
+      PORT: 3011
+      MEMBERSHIP_PORT: 3011
+      DATABASE_URI: ${DATABASE_URI}
+      RABBITMQ_URL: amqp://${RABBITMQ_USER:-guest}:${RABBITMQ_PASS:-guest}@rabbitmq:5672
+      JWT_SECRET: ${JWT_SECRET:-getready_dev_super_secret_jwt_key_2026_at_least_32_characters}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+      REDIS_ENABLED: ${REDIS_ENABLED:-false}
+      LOG_LEVEL: ${LOG_LEVEL:-debug}
+    depends_on:
+      - rabbitmq
+      - redis
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -qO- http://127.0.0.1:3011/health || exit 1']
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
     networks:
       - getready-network

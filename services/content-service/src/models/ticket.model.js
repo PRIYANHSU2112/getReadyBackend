@@ -13,6 +13,7 @@ const ticketSchema = new mongoose.Schema(
     userId: { type: mongoose.Schema.Types.ObjectId, default: null, index: true },
     userName: { type: String, trim: true, default: 'Customer' },
     userPhone: { type: String, trim: true, default: null },
+    userRole: { type: String, trim: true, default: null },
     priority: {
       type: String,
       enum: ['LOW', 'MEDIUM', 'HIGH', 'URGENT'],
@@ -30,7 +31,9 @@ const ticketSchema = new mongoose.Schema(
     messages: [
       {
         sender: { type: String, enum: ['USER', 'AGENT', 'SYSTEM'], default: 'USER' },
-        message: { type: String, required: true },
+        message: { type: String, default: '' },
+        imageUrl: { type: String, default: null },
+        read: { type: Boolean, default: false },
         createdAt: { type: Date, default: Date.now },
       },
     ],

@@ -2,13 +2,44 @@ import { logger } from '@getready/logger';
 import { IdempotencyModel } from '../models/idempotency.model.js';
 import { IdempotencyService } from '@getready/rabbitmq';
 import { WalletTransactionCategory } from '../models/wallet.enum.js';
+import { UserClient } from '../services/user-client.js';
 
 export class WalletConsumer {
-  constructor(eventConsumer, walletService, beauticianWalletService = null) {
+  constructor(eventConsumer, walletService, beauticianWalletService = null, userClient = new UserClient()) {
     this.consumer = eventConsumer;
     this.walletService = walletService;
     this.beauticianWalletService = beauticianWalletService;
+    this.userClient = userClient;
     this.idempotency = new IdempotencyService(IdempotencyModel, 'wallet-service');
+  }
+
+  /**
+   * Referral & Earn: the referred customer's first eligible completed booking pays both sides once.
+   * user-service decides eligibility (atomic claim); each credit is idempotent by reference, so a
+   * replayed event never pays twice.
+   */
+  async rewardReferral(data) {
+    const refereeId = data.accountOwnerId || data.userId;
+    if (!refereeId || !data.bookingId || !this.userClient) return;
+    const claim = await this.userClient.claimReferralReward({
+      refereeId,
+      bookingId: data.bookingId,
+      bookingValue: data.bookingValue ?? data.payableAmount ?? 0,
+    });
+    if (!claim?.eligible) return;
+    await this.walletService.creditReferralBonus(
+      claim.referrerId,
+      claim.referrerAmount,
+      `referral:${claim.refereeId}:referrer`,
+      'Referral reward: your friend completed their first booking',
+    );
+    await this.walletService.creditReferralBonus(
+      claim.refereeId,
+      claim.refereeAmount,
+      `referral:${claim.refereeId}:referee`,
+      'Welcome reward for joining with a referral',
+    );
+    await this.userClient.markReferralRewardCredited(claim.refereeId);
   }
 
   async start() {
@@ -33,19 +64,8 @@ export class WalletConsumer {
       logger.info({ eventType, eventId, data }, 'Processing event in wallet-service');
 
       switch (eventType) {
-        case 'BookingCreated': {
-          if (data.accountOwnerId && data.walletDeduction > 0) {
-            await this.walletService.debitWallet(
-              data.accountOwnerId,
-              data.walletDeduction,
-              WalletTransactionCategory.BOOKING_PAYMENT,
-              data.bookingId,
-              `Wallet payment for booking #${data.bookingNumber || data.bookingId}`,
-              { eventId },
-            );
-          }
-          break;
-        }
+        // BookingCreated: checkout debits the wallet directly (/internal/booking-debit) and
+        // cancellations refund it the same way, so the event must not charge a second time.
         case 'BookingCompleted': {
           // 1. Customer Rewards & Cashback
           const ownerId = data.accountOwnerId || data.userId;
@@ -97,6 +117,11 @@ export class WalletConsumer {
               });
             }
           }
+
+          // 3. Referral & Earn. Isolated: a failure here must not re-run (and double-pay) the steps above.
+          await this.rewardReferral(data).catch((err) =>
+            logger.error({ err, bookingId: data.bookingId }, 'Referral reward failed; safe to replay for this booking'),
+          );
           break;
         }
         case 'PaymentRefunded': {

@@ -49,10 +49,82 @@ export class BeauticianProfileService {
     return profile;
   }
 
-  async updateProfile(userId, data) {
-    const updated = await this.profileRepo.updateByUserId(userId, data);
+  /**
+   * Identity fields live on the user record (user-service owns them); everything
+   * else is persisted on the beautician profile. A failed identity sync is
+   * surfaced rather than silently dropped, so the client never shows a false save.
+   */
+  async updateProfile(userId, data = {}) {
+    const { gender, dateOfBirth, ...profileData } = data;
+
+    if (gender !== undefined || dateOfBirth !== undefined) {
+      if (!this.userClient) {
+        throw new AppError('User service unavailable', HttpStatus.SERVICE_UNAVAILABLE, ErrorCodes.SERVICE_UNAVAILABLE);
+      }
+      const synced = await this.userClient.updateUser(userId, {
+        ...(gender !== undefined ? { gender } : {}),
+        ...(dateOfBirth !== undefined ? { dob: dateOfBirth } : {}),
+      });
+      if (!synced) {
+        throw new AppError('Failed to update identity details', HttpStatus.BAD_GATEWAY, ErrorCodes.SERVICE_UNAVAILABLE);
+      }
+    }
+
+    if (!Object.keys(profileData).length) {
+      return this.getMyProfile(userId);
+    }
+
+    const updated = await this.profileRepo.updateByUserId(userId, profileData);
     if (!updated) throw new AppError('Profile not found', HttpStatus.NOT_FOUND, ErrorCodes.NOT_FOUND);
     return updated;
+  }
+
+  /**
+   * PAN upload: same storage folder and media shape as the other KYC files, and
+   * recorded in `documents[]` as docType 'pan' so the existing admin review flow
+   * (reviewKycDocument / requestReupload) picks it up unchanged.
+   */
+  async uploadPanCard(userId, file, { docNumber } = {}) {
+    if (!file) throw new ValidationError('PAN card file is required');
+    if (!this.storageService) {
+      throw new AppError('Storage unavailable', HttpStatus.SERVICE_UNAVAILABLE, ErrorCodes.SERVICE_UNAVAILABLE);
+    }
+
+    const profile = await this.getMyProfile(userId);
+    const existing = (profile.documents || []).find((doc) => doc.docType === 'pan');
+    if (existing && existing.status === 'VERIFIED') {
+      throw new ValidationError('PAN card is already verified and cannot be replaced');
+    }
+
+    const uploaded = await this.storageService.upload(file, 'kyc');
+    const fileRef = { url: uploaded.url, publicId: uploaded.key };
+
+    if (existing) {
+      // Re-upload resets the document to pending review.
+      existing.docNumber = docNumber || existing.docNumber;
+      existing.file = fileRef;
+      existing.status = 'PENDING';
+      existing.uploadedAt = new Date();
+      existing.verifiedAt = null;
+      existing.verifiedBy = null;
+      existing.rejectionReason = null;
+    } else {
+      profile.documents.push({
+        docType: 'pan',
+        docNumber: docNumber || null,
+        file: fileRef,
+        status: 'PENDING',
+        uploadedAt: new Date(),
+      });
+    }
+
+    if (profile.kycStatus === 'REJECTED') {
+      profile.kycStatus = 'PENDING';
+      profile.kycRejectionReason = null;
+    }
+
+    await profile.save();
+    return profile;
   }
 
   async uploadSelfie(userId, files = {}) {
@@ -155,8 +227,19 @@ export class BeauticianProfileService {
     if (query.status) filter.status = query.status.toUpperCase();
     if (query.kycStatus) filter.kycStatus = query.kycStatus.toUpperCase();
     if (query.operationalStatus) filter.operationalStatus = query.operationalStatus.toUpperCase();
-    if (query.city) filter['address.city'] = new RegExp(query.city, 'i');
+    if (query.city) filter['address.city'] = new RegExp(String(query.city).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
     if (query.skill) filter.skills = { $in: [query.skill] };
+    if (query.search && String(query.search).trim()) {
+      const term = String(query.search).trim();
+      const regex = new RegExp(term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+      const userIds = this.userClient ? await this.userClient.searchUserIds(term) : [];
+      filter.$or = [
+        { operationalArea: regex },
+        { 'address.city': regex },
+        { skills: regex },
+        ...(userIds.length ? [{ userId: { $in: userIds } }] : []),
+      ];
+    }
 
     const { items, total } = await this.profileRepo.findAndCount(filter, { skip, limit });
     

@@ -1,8 +1,9 @@
 import http from 'http';
 import { logger } from '@getready/logger';
-import { RabbitMQConnection, EventPublisher, EventConsumer } from '@getready/rabbitmq';
+import { RabbitMQConnection, EventPublisher, EventConsumer, OutboxEventRecorder, OutboxPublisher } from '@getready/rabbitmq';
 import { config } from './config/index.js';
 import { connectDatabase } from './database/index.js';
+import { WalletOutboxModel } from './models/outbox.model.js';
 import { createApp } from './app.js';
 import { WalletConsumer } from './events/wallet.consumer.js';
 
@@ -10,24 +11,28 @@ async function startServer() {
   try {
     await connectDatabase(config.database.uri);
 
-    let publisher = null;
-    let rmqConnection = null;
-
+    // The connection keeps retrying in the background when RabbitMQ is down at startup;
+    // the consumer binds its queues whenever it (re)connects.
+    const rmqConnection = new RabbitMQConnection(config.rabbitmq.url, 'wallet-service');
     try {
-      rmqConnection = new RabbitMQConnection(config.rabbitmq.url, 'wallet-service');
       await rmqConnection.connect();
-      publisher = new EventPublisher(rmqConnection, 'wallet-service');
     } catch (err) {
-      logger.warn({ err }, 'RabbitMQ connection deferred or unavailable at startup');
+      logger.warn({ err }, 'RabbitMQ unavailable at startup; wallet events wait in the outbox');
     }
 
-    const { app, walletService, beauticianWalletService } = createApp(publisher);
+    const outboxRelay = new OutboxPublisher(WalletOutboxModel, new EventPublisher(rmqConnection, 'wallet-service'));
+    outboxRelay.start();
+
+    const { app, walletService, beauticianWalletService } = createApp(new OutboxEventRecorder(WalletOutboxModel, 'Wallet'));
     app.locals.dbConnected = true;
 
-    if (rmqConnection) {
+    try {
       const eventConsumer = new EventConsumer(rmqConnection, 'wallet-service');
       const walletConsumer = new WalletConsumer(eventConsumer, walletService, beauticianWalletService);
       await walletConsumer.start();
+    } catch (err) {
+      // Event consumption is degraded, but the HTTP API must stay available.
+      logger.error({ err }, 'Wallet event consumer failed to start; continuing without it');
     }
 
     const server = http.createServer(app);
@@ -39,7 +44,8 @@ async function startServer() {
     const shutdown = async (signal) => {
       logger.info({ signal }, 'Shutting down Wallet Service...');
       server.close(async () => {
-        if (rmqConnection) await rmqConnection.close();
+        outboxRelay.stop();
+        await rmqConnection.close();
         logger.info('HTTP server and RabbitMQ closed.');
         process.exit(0);
       });
@@ -47,8 +53,9 @@ async function startServer() {
 
     process.on('SIGTERM', () => shutdown('SIGTERM'));
     process.on('SIGINT', () => shutdown('SIGINT'));
-  } catch (error) {
-    logger.error({ error }, 'Failed to start Wallet Service');
+  } catch (err) {
+    // Log under `err` so the serializer emits the message and stack.
+    logger.error({ err }, 'Failed to start Wallet Service');
     process.exit(1);
   }
 }

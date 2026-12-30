@@ -16,7 +16,21 @@ scrape_configs:
     docker_sd_configs:
       - host: unix:///var/run/docker.sock
         refresh_interval: 5s
+    pipeline_stages:
+      - static_labels:
+          job: getready-docker
     relabel_configs:
+      # Keep only GetReady containers (ignore foreign containers such as cabzo-backend)
+      - source_labels: ['__meta_docker_container_name']
+        regex: '/getready-.*'
+        action: keep
+      # Drop promtail itself to prevent self-scraping recursion
+      - source_labels: ['__meta_docker_container_name']
+        regex: '/getready-promtail.*'
+        action: drop
+      # Always attach at least one label (Loki rejects streams with no labels)
+      - target_label: 'job'
+        replacement: 'getready-docker'
       - source_labels: ['__meta_docker_container_name']
         regex: '/(.*)'
         target_label: 'container'

@@ -37,18 +37,37 @@ export class WalletController {
 
   listTransactions = async (req, res) => {
     const userId = req.user.id || req.user._id;
-    const { limit = 20, page = 1, type } = req.query;
+    const { limit = 20, page = 1, type, category } = req.query;
     const skip = (Number(page) - 1) * Number(limit);
     const result = await this.walletService.listTransactions(userId, {
       limit: Number(limit),
       skip,
       type,
+      category,
     });
     return ApiResponse.success(res, result.transactions, 'Transactions retrieved successfully', HttpStatus.OK, {
       total: result.total,
       page: Number(page),
       limit: Number(limit),
     });
+  };
+
+  bookingCancelCredit = async (req, res) => {
+    const { userId, bookingId, amount, bookingNumber } = req.body;
+    const txn = await this.walletService.creditCancelledBookingToWallet(userId, bookingId, amount, bookingNumber);
+    return ApiResponse.success(res, txn, 'Cancelled booking refunded to wallet');
+  };
+
+  bookingDebit = async (req, res) => {
+    const { userId, amount, bookingId, bookingNumber } = req.body;
+    const txn = await this.walletService.debitForBooking(userId, amount, bookingId, bookingNumber);
+    return ApiResponse.success(res, txn, 'Wallet charged for booking');
+  };
+
+  bookingRefund = async (req, res) => {
+    const { bookingId, amount } = req.body;
+    const txn = await this.walletService.refundForBooking(bookingId, amount);
+    return ApiResponse.success(res, txn, txn ? 'Wallet refunded for booking' : 'Nothing to refund');
   };
 
   addPoints = async (req, res) => {
@@ -67,7 +86,7 @@ export class WalletController {
 
   handleRazorpayWebhook = async (req, res) => {
     const signature = req.headers['x-razorpay-signature'];
-    const result = await this.walletService.handleRazorpayWebhook(req.body, signature);
+    const result = await this.walletService.handleRazorpayWebhook(req.body, signature, req.rawBody);
     return res.status(HttpStatus.OK).json(result);
   };
 

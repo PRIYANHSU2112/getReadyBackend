@@ -8,6 +8,8 @@ import { createMetricsMiddleware, register } from '@getready/metrics';
 import { AppError, HttpStatus } from '@getready/errors';
 import { PaymentRepository } from './repositories/payment.repository.js';
 import { PaymentService } from './services/payment.service.js';
+import { BookingClient } from './services/booking-client.js';
+import { MembershipClient } from './services/membership-client.js';
 import { PaymentController } from './controllers/payment.controller.js';
 import { createPaymentRoutes } from './routes/payment.routes.js';
 
@@ -16,7 +18,13 @@ export function createApp(publisher = null) {
 
   app.use(helmet());
   app.use(cors({ origin: true, credentials: true }));
-  app.use(express.json({ limit: '10mb' }));
+  // Keep the exact request bytes: Razorpay webhook signatures are computed over the raw body.
+  app.use(express.json({
+    limit: '10mb',
+    verify: (req, _res, buf) => {
+      req.rawBody = buf.toString('utf8');
+    },
+  }));
   app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
   app.use(correlationMiddleware);
@@ -58,7 +66,7 @@ export function createApp(publisher = null) {
 
   // Wiring dependencies
   const paymentRepository = new PaymentRepository();
-  const paymentService = new PaymentService(paymentRepository, publisher);
+  const paymentService = new PaymentService(paymentRepository, publisher, undefined, undefined, new BookingClient(), new MembershipClient());
   const paymentController = new PaymentController(paymentService);
 
   // Mount routes

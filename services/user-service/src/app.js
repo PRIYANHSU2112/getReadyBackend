@@ -16,12 +16,14 @@ import { MemberRepository } from './repositories/member.repository.js';
 import { RoleRepository, PermissionRepository } from './repositories/rbac.repository.js';
 
 import { UserService } from './services/user.service.js';
+import { ExpertiseService } from './services/expertise.service.js';
 import { AddressService } from './services/address.service.js';
 import { MemberService } from './services/member.service.js';
 import { RbacService } from './services/rbac.service.js';
 import { StorageService } from '@getready/storage';
 
 import { UserController } from './controllers/user.controller.js';
+import { ExpertiseController } from './controllers/expertise.controller.js';
 import { AddressController, MemberController, RbacController } from './controllers/sub.controllers.js';
 
 import { createUserRoutes } from './routes/user.routes.js';
@@ -78,6 +80,8 @@ export function createApp(deps = {}) {
   rbacService.bindCountUsersByRole((slug) => userService.countByRole(slug));
 
   const userController = new UserController(userService);
+  const expertiseService = deps.expertiseService || new ExpertiseService();
+  const expertiseController = new ExpertiseController(expertiseService);
   const addressController = new AddressController(addressService);
   const memberController = new MemberController(memberService);
   const rbacController = new RbacController(rbacService);
@@ -88,8 +92,9 @@ export function createApp(deps = {}) {
   const memberRoutes = createMemberRoutes(memberController);
   const referralRouter = express.Router();
   referralRouter.get('/', userController.listReferrals);
+  referralRouter.get('/stats', userController.referralStats);
 
-  app.use('/api/v1/users', createUserRoutes(userController));
+  app.use('/api/v1/users', createUserRoutes(userController, expertiseController));
   app.use('/api/v1/addresses', createAddressRoutes(addressController));
   app.use('/api/v1/members', memberRoutes);
   app.use('/api/v1/memberships', memberRoutes);

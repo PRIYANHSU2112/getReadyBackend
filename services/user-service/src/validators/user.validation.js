@@ -55,6 +55,11 @@ export const userValidator = {
     city: Joi.string().trim().optional(),
     state: Joi.string().trim().optional(),
     pincode: Joi.string().trim().optional(),
+    // M15: a moved map pin must be savable when editing an address.
+    location: Joi.object({
+      type: Joi.string().valid('Point').default('Point'),
+      coordinates: Joi.array().items(Joi.number()).length(2).required(),
+    }).optional(),
     isDefault: Joi.boolean().optional(),
   }),
 

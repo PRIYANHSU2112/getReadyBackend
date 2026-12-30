@@ -106,6 +106,7 @@ jobs:
             "notification-service"
             "content-service"
             "worker-service"
+            "membership-service"
           )
 
           # Polling loop: waits for images to become available (resilient against build timing)

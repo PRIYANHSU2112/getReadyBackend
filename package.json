@@ -42,6 +42,8 @@
     "dev:worker": "node --watch services/worker-service/src/server.js",
     "seed:rbac": "node scripts/seed-rbac.js",
     "seed:super-admin": "node scripts/seed-super-admin.js",
+    "seed:master": "node scripts/seed-master-db.mjs",
+    "seed:all": "node scripts/seed-master-db.mjs",
     "migrate:user-role": "node scripts/migrate-user-role.js",
     "reindex:elasticsearch": "node scripts/reindex-elasticsearch.js",
     "dev": "npm run start:gateway",

@@ -55,6 +55,29 @@ export class TicketRepository {
     return TicketModel.findOneAndUpdate({ ticketNumber: id }, data, { new: true });
   }
 
+  async appendMessage(id, messageEntry, extraFields = {}) {
+    const update = {
+      $push: { messages: messageEntry },
+      ...(Object.keys(extraFields).length ? { $set: extraFields } : {}),
+    };
+    if (mongoose.Types.ObjectId.isValid(id)) {
+      return TicketModel.findByIdAndUpdate(id, update, { new: true });
+    }
+    return TicketModel.findOneAndUpdate({ ticketNumber: id }, update, { new: true });
+  }
+
+  async markMessagesRead(id, senderToMark) {
+    const filter = mongoose.Types.ObjectId.isValid(id) ? { _id: id } : { ticketNumber: id };
+    return TicketModel.findOneAndUpdate(
+      filter,
+      { $set: { 'messages.$[elem].read': true } },
+      {
+        new: true,
+        arrayFilters: [{ 'elem.sender': senderToMark, 'elem.read': { $ne: true } }],
+      },
+    );
+  }
+
   async delete(id) {
     if (mongoose.Types.ObjectId.isValid(id)) {
       return TicketModel.findByIdAndDelete(id);

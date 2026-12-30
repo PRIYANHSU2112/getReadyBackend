@@ -54,6 +54,8 @@ volumes:
     name: getready_grafana_data
   loki_data:
     name: getready_loki_data
+  promtail_data:
+    name: getready_promtail_data
   certbot_www:
     name: getready_certbot_www
   nginx_ssl:
@@ -217,6 +219,7 @@ services:
     volumes:
       - ./monitoring/promtail/promtail-config.yml:/etc/promtail/config.yml:ro
       - /var/run/docker.sock:/var/run/docker.sock:ro
+      - promtail_data:/var/log
     command: -config.file=/etc/promtail/config.yml
     depends_on:
       loki:
@@ -238,11 +241,11 @@ services:
     container_name: getready-api-gateway
     restart: always
     ports:
-      - '3000:3000'
+      - '${HOST_GATEWAY_PORT:-3080}:3080'
     environment:
       NODE_ENV: production
-      PORT: 3000
-      GATEWAY_PORT: 3000
+      PORT: 3080
+      GATEWAY_PORT: 3080
       APP_NAME: getready-api-gateway
       APP_URL: ${APP_URL:-https://api.priyashu.in}
       AUTH_SERVICE_URL: http://auth-service:3001
@@ -256,10 +259,13 @@ services:
       NOTIFICATION_SERVICE_URL: http://notification-service:3009
       CONTENT_SERVICE_URL: http://content-service:3010
       WORKER_SERVICE_URL: http://worker-service:3011
+      MEMBERSHIP_SERVICE_URL: http://membership-service:3011
       JWT_SECRET: ${JWT_SECRET}
       DATABASE_URI: ${DATABASE_URI}
-      ALLOWED_ORIGINS: ${CORS_ORIGINS:-https://admin.ready.deepent.in,https://api.priyashu.in,https://admin.getready.example.com,https://www.getready.example.com}
-      CORS_ORIGINS: ${CORS_ORIGINS:-https://admin.ready.deepent.in,https://api.priyashu.in,https://admin.getready.example.com,https://www.getready.example.com}
+      # ALLOWED_ORIGINS: ${CORS_ORIGINS:-https://admin.ready.deepent.in,https://api.ready.deepent.in,https://api.priyashu.in,https://admin.getready.example.com,https://www.getready.example.com}
+      # CORS_ORIGINS: ${CORS_ORIGINS:-https://admin.ready.deepent.in,https://api.ready.deepent.in,https://api.priyashu.in,https://admin.getready.example.com,https://www.getready.example.com}
+      ALLOWED_ORIGINS: ${CORS_ORIGINS:-https://getready.medimarg.in,https://admin.getready.medimarg.in,https://api.getready.medimarg.in}
+      CORS_ORIGINS: ${CORS_ORIGINS:-https://getready.medimarg.in,https://admin.getready.medimarg.in,https://api.getready.medimarg.in}
       REDIS_HOST: redis
       REDIS_PORT: 6379
       REDIS_PASSWORD: ${REDIS_PASSWORD:-change_in_production}
@@ -313,6 +319,22 @@ services:
       REDIS_ENABLED: 'true'
       JWT_SECRET: ${JWT_SECRET}
       JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET}
+      OTP_TTL_SECONDS: ${OTP_TTL_SECONDS:-300}
+      OTP_LENGTH: ${OTP_LENGTH:-6}
+      OTP_MAX_ATTEMPTS: ${OTP_MAX_ATTEMPTS:-5}
+      OTP_RESEND_COOLDOWN_SECONDS: ${OTP_RESEND_COOLDOWN_SECONDS:-30}
+      OTP_MAX_RESENDS_PER_HOUR: ${OTP_MAX_RESENDS_PER_HOUR:-3}
+      SMS_PROVIDER: ${SMS_PROVIDER:-msg91}
+      MSG91_AUTH_KEY: ${MSG91_AUTH_KEY:-}
+      MSG91_HOST: ${MSG91_HOST:-api.msg91.com}
+      MSG91_FLOW_PATH: ${MSG91_FLOW_PATH:-/api/v5/flow/}
+      MSG91_FLOW_ID: ${MSG91_FLOW_ID:-}
+      MSG91_SENDER: ${MSG91_SENDER:-}
+      MSG91_COUNTRY_CODE: ${MSG91_COUNTRY_CODE:-91}
+      MSG_KEY: ${MSG_KEY:-}
+      OTP_APP_HASH: ${OTP_APP_HASH:-}
+      OTP_APP_HASH_CUSTOMER: ${OTP_APP_HASH_CUSTOMER:-}
+      OTP_APP_HASH_BEAUTICIAN: ${OTP_APP_HASH_BEAUTICIAN:-}
       LOG_LEVEL: ${LOG_LEVEL:-info}
       METRICS_ENABLED: 'true'
     depends_on:
@@ -382,6 +404,7 @@ services:
       PORT: 3003
       DATABASE_URI: ${DATABASE_URI}
       RABBITMQ_URL: amqp://${RABBITMQ_USER:-admin}:${RABBITMQ_PASS:-change_in_production}@rabbitmq:5672
+      USER_SERVICE_URL: http://user-service:3002
       REDIS_HOST: redis
       REDIS_PORT: 6379
       REDIS_PASSWORD: ${REDIS_PASSWORD:-change_in_production}
@@ -462,11 +485,24 @@ services:
       PORT: 3005
       DATABASE_URI: ${DATABASE_URI}
       RABBITMQ_URL: amqp://${RABBITMQ_USER:-admin}:${RABBITMQ_PASS:-change_in_production}@rabbitmq:5672
+      CART_SERVICE_URL: http://cart-service:3006
+      USER_SERVICE_URL: http://user-service:3002
+      CATALOG_SERVICE_URL: http://catalog-service:3004
+      BEAUTICIAN_SERVICE_URL: http://beautician-service:3003
+      WALLET_SERVICE_URL: http://wallet-service:3008
+      PAYMENT_SERVICE_URL: http://payment-service:3007
+      CONTENT_SERVICE_URL: http://content-service:3010
       REDIS_HOST: redis
       REDIS_PORT: 6379
       REDIS_PASSWORD: ${REDIS_PASSWORD:-change_in_production}
       REDIS_ENABLED: 'true'
       JWT_SECRET: ${JWT_SECRET}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+      AWS_REGION: ${AWS_REGION:-sgp1}
+      AWS_BUCKET_NAME: ${AWS_BUCKET_NAME:-getready-production}
+      AWS_ENDPOINT: ${AWS_ENDPOINT:-${AWS_S3_ENDPOINT:-https://sgp1.digitaloceanspaces.com}}
+      AWS_S3_ENDPOINT: ${AWS_S3_ENDPOINT:-${AWS_ENDPOINT:-https://sgp1.digitaloceanspaces.com}}
       LOG_LEVEL: ${LOG_LEVEL:-info}
       METRICS_ENABLED: 'true'
     depends_on:
@@ -497,6 +533,10 @@ services:
       PORT: 3006
       DATABASE_URI: ${DATABASE_URI}
       RABBITMQ_URL: amqp://${RABBITMQ_USER:-admin}:${RABBITMQ_PASS:-change_in_production}@rabbitmq:5672
+      CATALOG_SERVICE_URL: http://catalog-service:3004
+      USER_SERVICE_URL: http://user-service:3002
+      WALLET_SERVICE_URL: http://wallet-service:3008
+      MEMBERSHIP_SERVICE_URL: http://membership-service:3011
       REDIS_HOST: redis
       REDIS_PORT: 6379
       REDIS_PASSWORD: ${REDIS_PASSWORD:-change_in_production}
@@ -528,6 +568,8 @@ services:
     container_name: getready-payment-service
     restart: always
     environment:
+      BOOKING_SERVICE_URL: http://booking-service:3005
+      MEMBERSHIP_SERVICE_URL: http://membership-service:3011
       NODE_ENV: production
       PORT: 3007
       DATABASE_URI: ${DATABASE_URI}
@@ -616,9 +658,12 @@ services:
       FIREBASE_PROJECT_ID: ${FIREBASE_PROJECT_ID}
       FIREBASE_CLIENT_EMAIL: ${FIREBASE_CLIENT_EMAIL}
       FIREBASE_PRIVATE_KEY: ${FIREBASE_PRIVATE_KEY}
+      FIREBASE_SERVICE_ACCOUNT_PATH: ${FIREBASE_SERVICE_ACCOUNT_PATH:-/app/secrets/firebase-service-account.json}
       JWT_SECRET: ${JWT_SECRET}
       LOG_LEVEL: ${LOG_LEVEL:-info}
       METRICS_ENABLED: 'true'
+    volumes:
+      - ./secrets:/app/secrets:ro
     depends_on:
       rabbitmq:
         condition: service_healthy
@@ -643,6 +688,7 @@ services:
     container_name: getready-content-service
     restart: always
     environment:
+      BOOKING_SERVICE_URL: http://booking-service:3005
       NODE_ENV: production
       PORT: 3010
       DATABASE_URI: ${DATABASE_URI}
@@ -690,6 +736,40 @@ services:
       REDIS_PORT: 6379
       REDIS_PASSWORD: ${REDIS_PASSWORD:-change_in_production}
       REDIS_ENABLED: 'true'
+      JWT_SECRET: ${JWT_SECRET}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      METRICS_ENABLED: 'true'
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - getready-network
+    deploy: *microservice-deploy
+    logging: *default-logging
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -qO- http://127.0.0.1:3011/health || exit 1']
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+  # Gateway (/api/v1/memberships), cart and payment-service all call this; without it
+  # every membership request answers 503.
+  membership-service:
+    build:
+      context: .
+      dockerfile: services/membership-service/Dockerfile
+      target: production
+    container_name: getready-membership-service
+    restart: always
+    environment:
+      NODE_ENV: production
+      PORT: 3011
+      DATABASE_URI: ${DATABASE_URI}
+      RABBITMQ_URL: amqp://${RABBITMQ_USER:-admin}:${RABBITMQ_PASS:-change_in_production}@rabbitmq:5672
+      REDIS_URL: redis://:${REDIS_PASSWORD:-change_in_production}@redis:6379
       JWT_SECRET: ${JWT_SECRET}
       LOG_LEVEL: ${LOG_LEVEL:-info}
       METRICS_ENABLED: 'true'

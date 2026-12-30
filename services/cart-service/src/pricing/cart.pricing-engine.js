@@ -55,6 +55,11 @@ export function computeCartPricing(cart, options = {}) {
     };
   }
 
+  // Glow Wallet is money, not a discount: it pays part of the bill without changing savings or points.
+  const walletDeduction = benefits.useWallet === false
+    ? 0
+    : Math.round(Math.min(Math.max(0, Number(options.walletBalance) || 0), bill.grandTotal) * 100) / 100;
+
   return {
     itemsSubtotal: bill.itemsSubtotal,
     hygieneKitTotal: bill.hygieneKitTotal,
@@ -65,6 +70,8 @@ export function computeCartPricing(cart, options = {}) {
     pointsDeduction: bill.pointsValueDeducted,
     cashbackDeduction: bill.cashbackDeducted,
     grandTotal: bill.grandTotal,
+    walletDeduction,
+    payableAmount: Math.round((bill.grandTotal - walletDeduction) * 100) / 100,
     savings: bill.totalSavings,
     earnPoints: bill.earnPoints,
     upsell,

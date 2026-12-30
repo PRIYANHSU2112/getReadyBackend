@@ -1,26 +1,29 @@
 import http from 'http';
 import { logger } from '@getready/logger';
-import { RabbitMQConnection, EventPublisher } from '@getready/rabbitmq';
+import { RabbitMQConnection, EventPublisher, OutboxEventRecorder, OutboxPublisher } from '@getready/rabbitmq';
 import { config } from './config/index.js';
 import { connectDatabase } from './database/index.js';
+import { PaymentOutboxModel } from './models/outbox.model.js';
 import { createApp } from './app.js';
 
 async function startServer() {
   try {
     await connectDatabase(config.database.uri);
 
-    let publisher = null;
-    let rmqConnection = null;
-
+    // The connection keeps retrying in the background when RabbitMQ is down at startup.
+    const rmqConnection = new RabbitMQConnection(config.rabbitmq.url, 'payment-service');
     try {
-      rmqConnection = new RabbitMQConnection(config.rabbitmq.url, 'payment-service');
       await rmqConnection.connect();
-      publisher = new EventPublisher(rmqConnection, 'payment-service');
     } catch (err) {
-      logger.warn({ err }, 'RabbitMQ connection deferred or unavailable at startup');
+      logger.warn({ err }, 'RabbitMQ unavailable at startup; payment events wait in the outbox');
     }
 
-    const { app } = createApp(publisher);
+    // Payment events (PaymentSucceeded confirms the booking) go through the outbox so a
+    // captured payment is never lost to a broker outage.
+    const outboxRelay = new OutboxPublisher(PaymentOutboxModel, new EventPublisher(rmqConnection, 'payment-service'));
+    outboxRelay.start();
+
+    const { app } = createApp(new OutboxEventRecorder(PaymentOutboxModel, 'Payment'));
     app.locals.dbConnected = true;
 
     const server = http.createServer(app);
@@ -32,7 +35,8 @@ async function startServer() {
     const shutdown = async (signal) => {
       logger.info({ signal }, 'Shutting down Payment Service...');
       server.close(async () => {
-        if (rmqConnection) await rmqConnection.close();
+        outboxRelay.stop();
+        await rmqConnection.close();
         logger.info('HTTP server and RabbitMQ closed.');
         process.exit(0);
       });

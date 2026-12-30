@@ -11,6 +11,23 @@ export class ReviewRepository {
     return ReviewModel.findById(id);
   }
 
+  async findOneByCustomerBookingService(userId, bookingId, serviceId) {
+    if (
+      !mongoose.Types.ObjectId.isValid(userId) ||
+      !mongoose.Types.ObjectId.isValid(bookingId) ||
+      !mongoose.Types.ObjectId.isValid(serviceId)
+    ) {
+      return null;
+    }
+    return ReviewModel.findOne({
+      userId: new mongoose.Types.ObjectId(userId),
+      bookingId: new mongoose.Types.ObjectId(bookingId),
+      serviceId: new mongoose.Types.ObjectId(serviceId),
+    })
+      .lean()
+      .exec();
+  }
+
   async findWithPagination({ filter = {}, page = 1, limit = 25, sortBy = 'createdAt', sortOrder = 'desc' }) {
     const skip = (Math.max(1, page) - 1) * limit;
     const sort = { [sortBy]: sortOrder === 'asc' ? 1 : -1 };

@@ -25,6 +25,22 @@ export class UserClient {
     }
   }
 
+  async findByPhoneForAdminAuth(phone) {
+    try {
+      const res = await fetch(`${this.baseUrl}/api/v1/users/internal/auth-lookup-phone`, {
+        method: 'POST',
+        headers: getPropagationHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ phone }),
+      });
+      if (!res.ok) return null;
+      const json = await res.json();
+      return json.data || null;
+    } catch (err) {
+      logger.error({ err, phone }, 'UserClient: findByPhoneForAdminAuth failed');
+      return null;
+    }
+  }
+
   async findOrCreateMobileUser(data) {
     try {
       const res = await fetch(`${this.baseUrl}/api/v1/users/internal/find-or-create-mobile`, {

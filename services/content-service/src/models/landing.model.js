@@ -176,8 +176,9 @@ const landingCmsSchema = new mongoose.Schema(
         type: String,
         default: 'Download the GET READY mobile app on Android and iOS to book instantly, track your beautician in real-time, and unlock exclusive app-only rewards.',
       },
-      playStoreUrl: { type: String, default: 'https://play.google.com/store/apps/details?id=com.getready.app' },
-      appStoreUrl: { type: String, default: 'https://apps.apple.com/app/get-ready-salon-at-home/id6400000000' },
+      playStoreUrl: { type: String, default: 'https://play.google.com/store/apps/details?id=com.getreadyApp' },
+      beauticianPlayStoreUrl: { type: String, default: 'https://play.google.com/store/apps/details?id=com.beauticianApp' },
+      appStoreUrl: { type: String, default: '' },
       qrCodeUrl: { type: String, default: null },
     },
 

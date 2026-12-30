@@ -114,6 +114,7 @@ const walletTransactionSchema = new mongoose.Schema(
 
 walletTransactionSchema.index({ userId: 1, createdAt: -1 });
 walletTransactionSchema.index({ userId: 1, category: 1, createdAt: -1 });
+walletTransactionSchema.index({ referenceId: 1, category: 1, type: 1 });
 
 const walletSchema = new mongoose.Schema(
   {

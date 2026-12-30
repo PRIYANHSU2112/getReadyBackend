@@ -76,7 +76,7 @@ export function createApp(deps = {}) {
       config.jwt.refreshSecret,
       config.jwt.refreshExpiresIn,
     );
-  const smsService = deps.smsService || new SmsService(config.smsProvider);
+  const smsService = deps.smsService || new SmsService(config.smsProvider, config.msg91);
   const authService =
     deps.authService ||
     new AuthService(

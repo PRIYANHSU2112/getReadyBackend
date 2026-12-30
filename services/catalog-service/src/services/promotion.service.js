@@ -10,11 +10,40 @@ import {
   PROMOTION_STATUS,
   BOGO_PRICING_RULE,
 } from '../models/index.js';
+import { CouponModel } from '../models/coupon.model.js';
+import { CouponRedemptionModel } from '../models/coupon-redemption.model.js';
 import { AppError, HttpStatus, ErrorCodes } from '@getready/errors';
 import { logger } from '@getready/logger';
 
 function roundToTwo(num) {
   return Math.round((Number(num) || 0) * 100) / 100;
+}
+
+// ── Coupons-module bridge ────────────────────────────────────────────────────
+// The admin "Coupons" page writes to the Coupon collection while the cart quotes against the
+// Promotion engine. Cart-scope coupons from both are listed and quoted through the same API.
+function couponDiscountFor(coupon, amount) {
+  const raw =
+    coupon.discountType === 'PERCENTAGE'
+      ? Math.min(
+          (amount * Number(coupon.discountValue || 0)) / 100,
+          coupon.maxDiscountAmount > 0 ? coupon.maxDiscountAmount : Infinity,
+        )
+      : Number(coupon.discountValue || 0);
+  return roundToTwo(Math.min(raw, amount));
+}
+
+function activeCouponFilter(now = new Date()) {
+  return { status: 'ACTIVE', isActive: true, deletedAt: null, validFrom: { $lte: now }, validTo: { $gte: now } };
+}
+
+async function userCouponUses(couponId, userId) {
+  if (!userId) return 0;
+  return CouponRedemptionModel.countDocuments({
+    couponId,
+    userId: String(userId),
+    status: { $in: ['APPLIED', 'REDEEMED'] },
+  });
 }
 
 export class PromotionService {
@@ -240,6 +269,10 @@ export class PromotionService {
     }
 
     const promo = await this.promoRepo.findActiveByCode(code);
+    if (!promo && scope === PROMOTION_SCOPE.CART) {
+      const legacy = await this.quoteLegacyCoupon({ code, userId, cartAmount: Number(cartAmount) || 0 });
+      if (legacy) return legacy;
+    }
     if (!promo) {
       throw new AppError(`Promotion code '${code.toUpperCase()}' is invalid or expired`, HttpStatus.NOT_FOUND, ErrorCodes.NOT_FOUND);
     }
@@ -492,7 +525,74 @@ export class PromotionService {
       });
     }
 
+    // Cart-scope coupons created in the Coupons admin page.
+    if (!scope || scope === PROMOTION_SCOPE.CART) {
+      const seen = new Set(results.map((r) => String(r.code).toUpperCase()));
+      const coupons = await CouponModel.find(activeCouponFilter()).sort({ createdAt: -1 }).limit(50).lean();
+      for (const c of coupons) {
+        if (seen.has(c.code)) continue;
+        if (c.usageLimit && c.usedCount >= c.usageLimit) continue;
+        if ((await userCouponUses(c._id, userId)) >= (c.perUserLimit || 1)) continue;
+        results.push({
+          id: String(c._id),
+          code: c.code,
+          name: c.name || c.code,
+          description:
+            c.description || (c.discountType === 'PERCENTAGE' ? `${c.discountValue}% off` : `₹${c.discountValue} off`),
+          scope: PROMOTION_SCOPE.CART,
+          benefitType: c.discountType === 'PERCENTAGE' ? PROMOTION_BENEFIT_TYPE.PERCENTAGE : PROMOTION_BENEFIT_TYPE.FLAT,
+          discountValue: c.discountValue,
+          maxDiscountAmount: c.maxDiscountAmount,
+          minOrderAmount: c.minOrderValue || 0,
+          validTo: c.validTo,
+          source: 'COUPON',
+        });
+      }
+    }
+
     return results;
+  }
+
+  /** Quote for a code that lives in the Coupons module (same response shape as a promotion quote). */
+  async quoteLegacyCoupon({ code, userId, cartAmount }) {
+    const clean = String(code).trim().toUpperCase();
+    const c = await CouponModel.findOne({ code: clean, ...activeCouponFilter() }).lean();
+    if (!c) return null;
+    if (c.usageLimit && c.usedCount >= c.usageLimit) {
+      throw new AppError('Coupon usage limit has been reached', HttpStatus.CONFLICT, ErrorCodes.CONFLICT);
+    }
+    if (c.minOrderValue && cartAmount < c.minOrderValue) {
+      throw new AppError(
+        `Minimum order amount of ₹${c.minOrderValue} required for ${clean} (cart total: ₹${cartAmount})`,
+        HttpStatus.BAD_REQUEST,
+        ErrorCodes.VALIDATION_ERROR,
+      );
+    }
+    if ((await userCouponUses(c._id, userId)) >= (c.perUserLimit || 1)) {
+      throw new AppError(
+        `You have already used ${clean} the maximum allowed times (${c.perUserLimit || 1})`,
+        HttpStatus.CONFLICT,
+        ErrorCodes.CONFLICT,
+      );
+    }
+    const discountAmount = couponDiscountFor(c, cartAmount);
+    return {
+      isValid: true,
+      promotionId: c._id,
+      code: c.code,
+      name: c.name || c.code,
+      scope: PROMOTION_SCOPE.CART,
+      benefitType: c.discountType === 'PERCENTAGE' ? PROMOTION_BENEFIT_TYPE.PERCENTAGE : PROMOTION_BENEFIT_TYPE.FLAT,
+      discountAmount,
+      bonusCoins: 0,
+      freeItems: [],
+      qualifyingItems: [],
+      originalAmount: cartAmount,
+      netPayable: Math.max(0, roundToTwo(cartAmount - discountAmount)),
+      stackingRule: null,
+      isLaunchOffer: false,
+      source: 'COUPON',
+    };
   }
 
   /**

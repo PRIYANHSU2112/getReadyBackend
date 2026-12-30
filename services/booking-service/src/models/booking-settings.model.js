@@ -46,6 +46,11 @@ const bookingSettingsSchema = new mongoose.Schema(
     },
 
     // Scheduling settings
+    // D12: customer time slots are generated from these hours when admins haven't created slots for a date.
+    workingHoursStart: { type: String, default: '09:00', match: /^([01]\d|2[0-3]):[0-5]\d$/ },
+    workingHoursEnd: { type: String, default: '20:00', match: /^([01]\d|2[0-3]):[0-5]\d$/ },
+    slotIntervalMinutes: { type: Number, default: 60, min: 15, max: 240 },
+    minLeadTimeMinutes: { type: Number, default: 120, min: 0 },
     instantServiceEnabled: { type: Boolean, default: true },
     instantServiceMembersOnly: { type: Boolean, default: true },
     instantServiceMaxLeadTimeMinutes: { type: Number, default: 30, min: 15 },
@@ -74,7 +79,10 @@ const bookingSettingsSchema = new mongoose.Schema(
     cashbackPercentage: { type: Number, default: 10, min: 0, max: 100 },
     pointsEnabled: { type: Boolean, default: true },
     pointsPercentage: { type: Number, default: 10, min: 0, max: 100 },
-    
+
+    // Serviceable locations (6-digit pincodes configured from Admin)
+    serviceablePincodes: { type: [String], default: [] },
+
     updatedBy: { type: String, default: null },
   },
   { timestamps: true },

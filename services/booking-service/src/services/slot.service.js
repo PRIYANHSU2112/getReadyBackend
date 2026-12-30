@@ -1,5 +1,43 @@
 import { AppError, HttpStatus, ErrorCodes } from '@getready/errors';
 import { EVENT_TYPES } from '@getready/rabbitmq';
+import { getOrCreateBookingSettings } from '../models/booking-settings.model.js';
+
+const IST_OFFSET_MINUTES = 330; // India has no DST
+
+function toMinutes(hhmm) {
+  const [h, m] = String(hhmm).split(':').map(Number);
+  return h * 60 + m;
+}
+
+/**
+ * Virtual slots (slotId null) for a YYYY-MM-DD date in IST. Checkout books them by start time;
+ * beautician capacity is enforced at assignment.
+ */
+export function generateWorkingHourSlots(date, settings, now = new Date()) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date || '');
+  if (!match) return [];
+  const [, y, mo, d] = match.map(Number);
+  const start = toMinutes(settings.workingHoursStart || '09:00');
+  const end = toMinutes(settings.workingHoursEnd || '20:00');
+  const step = settings.slotIntervalMinutes || 60;
+  const earliest = now.getTime() + (settings.minLeadTimeMinutes ?? 120) * 60 * 1000;
+
+  const slots = [];
+  for (let minute = start; minute + step <= end; minute += step) {
+    const startAt = new Date(Date.UTC(y, mo - 1, d, 0, minute - IST_OFFSET_MINUTES));
+    if (startAt.getTime() < earliest) continue;
+    slots.push({
+      _id: null,
+      generated: true,
+      date,
+      startAt,
+      endAt: new Date(startAt.getTime() + step * 60 * 1000),
+      status: 'ACTIVE',
+      isBookable: true,
+    });
+  }
+  return slots;
+}
 
 export class SlotService {
   constructor(slotRepo, slotInventory, eventPublisher = null) {
@@ -9,11 +47,14 @@ export class SlotService {
   }
 
   async listAvailable(query = {}) {
-    return this.slotRepo.findAvailable({
+    const slots = await this.slotRepo.findAvailable({
       date: query.date,
       serviceId: query.serviceId,
       beauticianId: query.beauticianId,
     });
+    if (slots.length > 0 || !query.date) return slots;
+    // D12: no admin-created slots for the day → offer times from the configured working hours.
+    return generateWorkingHourSlots(query.date, await getOrCreateBookingSettings());
   }
 
   async listAdmin(query = {}) {

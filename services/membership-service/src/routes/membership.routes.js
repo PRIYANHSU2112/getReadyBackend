@@ -8,6 +8,7 @@ export function createMembershipRoutes(ctrl) {
   // Public / Customer App Endpoints
   router.get('/plans', ctrl.listPublicPlans);
   router.get('/my-status', ctrl.getMyStatus);
+  router.get('/subscriptions/:subscriptionId/payable', ctrl.subscriptionPayable);
   router.post('/subscribe', validate(membershipValidator, 'subscribe'), ctrl.subscribe);
   router.post('/calculate-benefits', validate(membershipValidator, 'calculateBenefits'), ctrl.calculateBenefits);
   router.post('/cancel', validate(membershipValidator, 'cancelSubscription'), ctrl.cancel);

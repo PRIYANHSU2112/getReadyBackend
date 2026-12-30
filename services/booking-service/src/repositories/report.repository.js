@@ -14,7 +14,7 @@ export class ReportRepository {
     if (status && status !== 'ALL') query.status = status.toUpperCase();
 
     if (search && search.trim()) {
-      const regex = new RegExp(search.trim(), 'i');
+      const regex = new RegExp(search.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
       query.$or = [{ title: regex }, { reportNumber: regex }, { category: regex }];
     }
 

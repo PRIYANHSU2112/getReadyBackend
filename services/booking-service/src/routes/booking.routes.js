@@ -1,6 +1,20 @@
 import { Router } from 'express';
+import multer from 'multer';
 import { validate } from '@getready/validation';
 import { bookingValidator } from '../validators/booking.validation.js';
+
+// Before/after service proof photos: images only, 10 MB.
+const proofPhotoUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 10 * 1024 * 1024 },
+  fileFilter: (req, file, cb) => {
+    if (/^image\/(jpe?g|png|webp|heic|heif)$/i.test(file.mimetype)) return cb(null, true);
+    const err = new Error('Photos must be JPEG, PNG, WEBP or HEIC.');
+    err.statusCode = 400;
+    err.code = 'VALIDATION_ERROR';
+    return cb(err);
+  },
+}).single('photo');
 
 export function createSlotRoutes(ctrl) {
   const router = Router();
@@ -82,9 +96,13 @@ export function createBookingRoutes(ctrl, calendarCtrl = null) {
   router.get('/admin/settings', ctrl.getSettings);
   router.put('/admin/settings', validate(bookingValidator, 'updateSettings'), ctrl.updateSettings);
   router.patch('/admin/settings', validate(bookingValidator, 'updateSettings'), ctrl.updateSettings);
+  router.get('/admin/settings/pincodes', ctrl.listServiceablePincodes);
+  router.post('/admin/settings/pincodes', validate(bookingValidator, 'addServiceablePincodes'), ctrl.addServiceablePincodes);
+  router.delete('/admin/settings/pincodes/:pincode', ctrl.removeServiceablePincode);
 
   // 6. Create Booking
   router.post('/', validate(bookingValidator, 'createBooking'), ctrl.create);
+  router.post('/checkout', validate(bookingValidator, 'checkout'), ctrl.checkout);
 
   // 7. Booking Lifecycle & Calendar Operations
   router.get('/:id', ctrl.getById);
@@ -92,9 +110,41 @@ export function createBookingRoutes(ctrl, calendarCtrl = null) {
     router.patch('/:id/reschedule', validate(bookingValidator, 'rescheduleBooking'), calendarCtrl.reschedule);
     router.post('/:id/complete', validate(bookingValidator, 'completeBooking'), calendarCtrl.complete);
   }
+  // Beautician assignment lifecycle (ownership and transitions enforced in the service)
+  router.post('/:id/respond', validate(bookingValidator, 'respondToAssignment'), ctrl.respondToAssignment);
+  router.post('/:id/accept', (req, res, next) => {
+    req.body = { ...req.body, action: 'ACCEPT' };
+    return validate(bookingValidator, 'respondToAssignment')(req, res, next);
+  }, ctrl.respondToAssignment);
+  router.post('/:id/reject', (req, res, next) => {
+    req.body = { ...req.body, action: 'REJECT' };
+    return validate(bookingValidator, 'respondToAssignment')(req, res, next);
+  }, ctrl.respondToAssignment);
+  router.patch('/:id/progress', validate(bookingValidator, 'assignmentProgress'), ctrl.updateAssignmentProgress);
+
+  // OTP resend (rate limited in the service; the code is delivered by notification only)
+  router.post('/:id/otp/resend', validate(bookingValidator, 'resendOtp'), ctrl.resendOtp);
+  router.post('/:id/start-otp/resend', (req, res, next) => {
+    req.body = { ...req.body, type: 'START' };
+    return validate(bookingValidator, 'resendOtp')(req, res, next);
+  }, ctrl.resendOtp);
+  router.post('/:id/end-otp/resend', (req, res, next) => {
+    req.body = { ...req.body, type: 'END' };
+    return validate(bookingValidator, 'resendOtp')(req, res, next);
+  }, ctrl.resendOtp);
+
   router.post('/:id/start-otp/verify', validate(bookingValidator, 'verifyOtp'), ctrl.verifyStartOtp);
+  router.post('/:id/customer-ready', ctrl.customerReady);
+
+  // Mid-visit add-ons and their payment gate (End OTP stays locked until paid)
+  router.post('/:id/add-ons', validate(bookingValidator, 'proposeAddOns'), ctrl.proposeAddOns);
+  router.post('/:id/add-ons/pay-wallet', ctrl.payAddOnsFromWallet);
+  router.post('/:id/add-ons/cash-collected', ctrl.addOnCashCollected);
+  router.post('/:id/add-ons/:requestId/respond', validate(bookingValidator, 'respondToAddOn'), ctrl.respondToAddOn);
   router.post('/:id/items/:itemId/complete', validate(bookingValidator, 'completeItem'), ctrl.completeServiceItem);
   router.post('/:id/end-otp/verify', validate(bookingValidator, 'verifyOtp'), ctrl.verifyEndOtp);
+  router.post('/:id/photos', proofPhotoUpload, ctrl.uploadProofPhoto);
+  router.get('/:id/cancel-preview', ctrl.cancelPreview);
   router.post('/:id/cancel', validate(bookingValidator, 'cancelBooking'), ctrl.cancel);
   router.get('/:id/eligible-beauticians', ctrl.getEligibleBeauticians);
   router.post('/:id/assign', validate(bookingValidator, 'adminAssign'), ctrl.adminAssign);
@@ -110,6 +160,10 @@ export function createReportsRoutes(ctrl) {
 
 export function createSettingsRoutes(ctrl) {
   const router = Router();
+  router.get('/pincode/check', ctrl.checkPincode);
+  router.get('/pincodes', ctrl.listServiceablePincodes);
+  router.post('/pincodes', validate(bookingValidator, 'addServiceablePincodes'), ctrl.addServiceablePincodes);
+  router.delete('/pincodes/:pincode', ctrl.removeServiceablePincode);
   router.get('/', ctrl.getSettings);
   router.put('/', validate(bookingValidator, 'updateSettings'), ctrl.updateSettings);
   router.patch('/', validate(bookingValidator, 'updateSettings'), ctrl.updateSettings);

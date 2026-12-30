@@ -20,6 +20,7 @@ const serviceSchema = new mongoose.Schema(
     homeVisitFee: { type: Number, default: 0, min: 0 },
     thumbnail: { type: mediaSchema, default: () => ({ url: null, publicId: null }) },
     images: { type: [mediaSchema], default: [] },
+    videos: { type: [mediaSchema], default: [] },
     badges: { type: [String], default: [] },
     gender: { type: String, enum: ['all', 'female', 'male', 'unisex'], default: 'all' },
     status: {

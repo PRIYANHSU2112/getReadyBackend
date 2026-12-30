@@ -192,7 +192,7 @@ export class LeaveRepository {
     ];
 
     if (search) {
-      const searchRegex = new RegExp(search, 'i');
+      const searchRegex = new RegExp(String(search).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
       pipeline.push({
         $match: {
           $or: [

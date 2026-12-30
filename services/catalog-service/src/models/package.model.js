@@ -31,6 +31,10 @@ const packageSchema = new mongoose.Schema(
     price: { type: Number, required: true, min: 0 },
     originalPrice: { type: Number, default: null, min: 0 },
     discountedPrice: { type: Number, default: null, min: 0 },
+    // FIXED: every listed service is included. CUSTOM: the listed services are the choices and the
+    // customer picks exactly `selectCount` of them ("Any 4 services" for one package price).
+    packageType: { type: String, enum: ['FIXED', 'CUSTOM'], default: 'FIXED', index: true },
+    selectCount: { type: Number, default: null, min: 1 },
     minSelectCount: { type: Number, default: 1, min: 1 },
     maxSelectCount: { type: Number, default: 1, min: 1 },
     selectionNotice: { type: String, trim: true, default: null },

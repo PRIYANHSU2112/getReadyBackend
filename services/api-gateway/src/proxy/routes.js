@@ -3,16 +3,15 @@ import proxy from 'express-http-proxy';
 import { config } from '../config/index.js';
 import { logger } from '@getready/logger';
 import { ApiResponse, HttpStatus, ErrorCodes } from '@getready/errors';
+import { IDENTITY_HEADERS } from '../middleware/auth.js';
 
 function isOriginAllowed(origin) {
   if (!origin) return false;
   const cleanOrigin = origin.trim().replace(/\/+$/, '');
   const explicitAllowedOrigins = new Set([
-    'https://admin.ready.deepent.in',
-    'https://api.priyashu.in',
-    'https://admin.getready.example.com',
-    'https://www.getready.example.com',
-    'https://getready-admin.vercel.app',
+     'https://getready.medimarg.in',
+    'https://admin.getready.medimarg.in',
+    'https://api.getready.medimarg.in',
     'http://localhost:3000',
     'http://localhost:5173',
     'http://localhost:5174',
@@ -25,8 +24,9 @@ function isOriginAllowed(origin) {
   if (explicitAllowedOrigins.has(cleanOrigin)) return true;
 
   return (
-    /^https?:\/\/([a-z0-9-]+\.)*ready\.deepent\.in$/i.test(cleanOrigin) ||
-    /^https?:\/\/([a-z0-9-]+\.)*priyashu\.in$/i.test(cleanOrigin) ||
+    // /^https?:\/\/([a-z0-9-]+\.)*ready\.deepent\.in$/i.test(cleanOrigin) ||
+    // /^https?:\/\/([a-z0-9-]+\.)*priyashu\.in$/i.test(cleanOrigin) ||
+    /^https?:\/\/([a-z0-9-]+\.)*getready\.medimarg\.in$/i.test(cleanOrigin) ||
     /^https?:\/\/([a-z0-9-]+\.)*vercel\.app$/i.test(cleanOrigin) ||
     /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(cleanOrigin)
   );
@@ -43,10 +43,16 @@ function createServiceProxy(targetUrl, serviceName) {
       delete proxyReqOpts.headers['connection'];
       proxyReqOpts.headers['x-correlation-id'] = srcReq.correlationId;
       proxyReqOpts.headers['x-request-id'] = srcReq.requestId;
-      if (srcReq.headers['x-user-id']) proxyReqOpts.headers['x-user-id'] = srcReq.headers['x-user-id'];
-      if (srcReq.headers['x-user-role']) proxyReqOpts.headers['x-user-role'] = srcReq.headers['x-user-role'];
-      if (srcReq.headers['x-user-email']) proxyReqOpts.headers['x-user-email'] = srcReq.headers['x-user-email'];
-      if (srcReq.headers['x-user-phone']) proxyReqOpts.headers['x-user-phone'] = srcReq.headers['x-user-phone'];
+      // Identity headers come only from the verified token (gatewayIdentityMiddleware), never from the client
+      for (const header of IDENTITY_HEADERS) {
+        delete proxyReqOpts.headers[header];
+      }
+      if (srcReq.user?.id) {
+        proxyReqOpts.headers['x-user-id'] = srcReq.user.id;
+        proxyReqOpts.headers['x-user-role'] = srcReq.user.role || '';
+        proxyReqOpts.headers['x-user-email'] = srcReq.user.email || '';
+        proxyReqOpts.headers['x-user-phone'] = srcReq.user.phone || '';
+      }
       return proxyReqOpts;
     },
     userResHeaderDecorator: (headers, userReq, userRes) => {
@@ -61,7 +67,7 @@ function createServiceProxy(targetUrl, serviceName) {
         headers['access-control-allow-credentials'] = 'true';
         headers['access-control-allow-methods'] = 'GET,POST,PUT,PATCH,DELETE,OPTIONS,HEAD';
         headers['access-control-allow-headers'] =
-          'Content-Type,Authorization,X-Requested-With,Accept,Origin,x-correlation-id,x-request-id,x-user-id,x-user-role,x-user-email,x-user-phone,Range';
+          'Content-Type,Authorization,X-Requested-With,Accept,Origin,x-correlation-id,x-request-id,Range';
         headers['access-control-expose-headers'] =
           'x-correlation-id,x-request-id,Content-Range,X-Total-Count,Authorization';
       } else {
@@ -138,10 +144,13 @@ export function createGatewayRouter(serviceOverrides = {}) {
   // 3. Beautician Service (/api/v1/beautician-profiles, beauticians, beautician, bank-details, skills)
   router.use('/api/v1/beautician-profiles', createServiceProxy(services.beautician, 'beautician-service'));
   router.use('/api/v1/beauticians', createServiceProxy(services.beautician, 'beautician-service'));
+  // Must precede the generic /api/v1/beautician mount, which would otherwise swallow it.
+  router.use('/api/v1/beautician/wallet', createServiceProxy(services.wallet, 'wallet-service'));
   router.use('/api/v1/beautician', createServiceProxy(services.beautician, 'beautician-service'));
   router.use('/api/v1/bank-details', createServiceProxy(services.beautician, 'beautician-service'));
   router.use('/api/v1/skills', createServiceProxy(services.beautician, 'beautician-service'));
   router.use('/api/v1/hrm', createServiceProxy(services.beautician, 'beautician-service'));
+  router.use('/api/v1/sos', createServiceProxy(services.beautician, 'beautician-service'));
 
   // 4. Catalog Service (/api/v1/categories, services, service-change-requests, packages, filters, hygiene-kits, coupons)
   router.use('/api/v1/categories', createServiceProxy(services.catalog, 'catalog-service'));
@@ -171,8 +180,8 @@ export function createGatewayRouter(serviceOverrides = {}) {
   router.use('/api/v1/payments', createServiceProxy(services.payment, 'payment-service'));
   router.use('/api/v1/finance', createServiceProxy(services.payment, 'payment-service'));
 
-  // 8. Wallet Service (/api/v1/wallet, wallets, beautician/wallet, admin/payouts)
-  router.use('/api/v1/beautician/wallet', createServiceProxy(services.wallet, 'wallet-service'));
+  // 8. Wallet Service (/api/v1/wallet, wallets, admin/payouts)
+  // Note: /api/v1/beautician/wallet is mounted in section 3, ahead of /api/v1/beautician.
   router.use('/api/v1/admin/payouts', createServiceProxy(services.wallet, 'wallet-service'));
   router.use('/api/v1/wallet', createServiceProxy(services.wallet, 'wallet-service'));
   router.use('/api/v1/wallets', createServiceProxy(services.wallet, 'wallet-service'));
@@ -192,6 +201,7 @@ export function createGatewayRouter(serviceOverrides = {}) {
   router.use('/api/v1/landing', createServiceProxy(services.content, 'content-service'));
   router.use('/api/v1/faq', createServiceProxy(services.content, 'content-service'));
   router.use('/api/v1/company', createServiceProxy(services.content, 'content-service'));
+  router.use('/api/v1/app-config', createServiceProxy(services.content, 'content-service'));
 
   // 11. Search Service (/api/v1/search)
   router.use('/api/v1/search', createServiceProxy(services.search, 'search-service'));

@@ -5,7 +5,14 @@ import { bannerValidator } from '../validators/banner.validation.js';
 
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 15 * 1024 * 1024 }, // 15MB
+  limits: { fileSize: 50 * 1024 * 1024 }, // 50MB (video banners)
+  fileFilter: (req, file, cb) => {
+    if (/^(image\/(jpeg|png|webp|gif)|video\/(mp4|webm|quicktime))$/.test(file.mimetype)) return cb(null, true);
+    const err = new Error('Banner must be a JPEG/PNG/WEBP/GIF image or an MP4/WEBM/MOV video.');
+    err.statusCode = 400;
+    err.code = 'VALIDATION_ERROR';
+    return cb(err);
+  },
 });
 
 export function createBannerRoutes(bannerController) {

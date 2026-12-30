@@ -47,6 +47,7 @@ import {
 import { HrmService } from './services/hrm.service.js';
 import { HrmController } from './controllers/hrm.controller.js';
 import { createHrmRoutes } from './routes/hrm.routes.js';
+import { createSosRoutes } from './routes/sos.routes.js';
 
 export function createApp(deps = {}) {
   const app = express();
@@ -140,6 +141,8 @@ export function createApp(deps = {}) {
   app.use('/api/v1/skills', createSkillRoutes(skillCtrl));
   app.use('/api/v1/bank-details', createBankDetailRoutes(bankCtrl));
   app.use('/api/v1/hrm', createHrmRoutes(hrmCtrl));
+  // Partner SOS (beautician raises; admin acknowledges/resolves)
+  app.use('/api/v1/sos', createSosRoutes());
 
   // 404
   app.use((req, res) => {
@@ -157,6 +160,13 @@ export function createApp(deps = {}) {
       statusCode = HttpStatus.BAD_REQUEST;
       code = ErrorCodes.VALIDATION_ERROR;
       message = `Invalid ${err.path || 'identifier'}: ${err.value}`;
+    }
+
+    // Upload rejections (size, field name, count) are client errors, not 500s.
+    if (err.name === 'MulterError') {
+      statusCode = HttpStatus.BAD_REQUEST;
+      code = ErrorCodes.VALIDATION_ERROR;
+      message = err.code === 'LIMIT_FILE_SIZE' ? 'File too large. Maximum size is 10MB.' : err.message;
     }
 
     return ApiResponse.error(res, message, statusCode, code, err.details, req.requestId);

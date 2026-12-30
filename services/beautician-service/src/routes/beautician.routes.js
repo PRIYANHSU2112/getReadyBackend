@@ -4,7 +4,23 @@ import { validate } from '@getready/validation';
 import { beauticianValidator } from '../validators/beautician.validation.js';
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
-const kycUpload = upload.fields([
+
+// KYC evidence is only ever a scan or a photo of a document.
+const KYC_MIME_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'application/pdf'];
+const kycFileFilter = (req, file, cb) => {
+  if (KYC_MIME_TYPES.includes(file.mimetype)) return cb(null, true);
+  const err = new Error('Unsupported file type. Upload a JPEG, PNG, WEBP, HEIC or PDF.');
+  err.statusCode = 400;
+  err.code = 'VALIDATION_ERROR';
+  return cb(err);
+};
+const kycFileUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 10 * 1024 * 1024 },
+  fileFilter: kycFileFilter,
+});
+
+const kycUpload = kycFileUpload.fields([
   { name: 'profilePhoto', maxCount: 1 },
   { name: 'idCardFront', maxCount: 1 },
   { name: 'idCardBack', maxCount: 1 },
@@ -19,6 +35,12 @@ export function createBeauticianProfileRoutes(ctrl) {
   router.post('/', validate(beauticianValidator, 'createProfile'), ctrl.createProfile);
   router.patch('/me', validate(beauticianValidator, 'updateProfile'), ctrl.updateProfile);
   router.post('/me/selfie', kycUpload, ctrl.uploadSelfie);
+  router.post(
+    '/me/kyc/pan',
+    kycFileUpload.single('panCard'),
+    validate(beauticianValidator, 'uploadPanCard'),
+    ctrl.uploadPanCard,
+  );
   router.post('/me/submit', ctrl.submitForReview);
 
   // Work history

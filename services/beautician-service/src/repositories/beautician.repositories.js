@@ -44,7 +44,23 @@ export class BeauticianProfileRepository {
             { $count: 'count' },
           ],
           online: [
-            { $match: { isOnline: true, deletedAt: null } },
+            {
+              $match: {
+                $or: [
+                  { operationalStatus: { $in: ['ONLINE', 'AVAILABLE', 'BUSY'] } },
+                  { isOnline: true },
+                ],
+                deletedAt: null,
+              },
+            },
+            { $count: 'count' },
+          ],
+          busy: [
+            { $match: { operationalStatus: 'BUSY', deletedAt: null } },
+            { $count: 'count' },
+          ],
+          onLeave: [
+            { $match: { operationalStatus: 'ON_LEAVE', deletedAt: null } },
             { $count: 'count' },
           ],
           kycPending: [
@@ -65,6 +81,8 @@ export class BeauticianProfileRepository {
 
     const total = facetResults.total[0]?.count || 0;
     const online = facetResults.online[0]?.count || 0;
+    const busy = facetResults.busy[0]?.count || 0;
+    const onLeave = facetResults.onLeave[0]?.count || 0;
     const pendingKyc = facetResults.kycPending[0]?.count || 0;
     const approved = facetResults.kycApproved[0]?.count || 0;
     const topRated = facetResults.topRated[0]?.count || 0;
@@ -72,9 +90,10 @@ export class BeauticianProfileRepository {
     return {
       totalRegistered: total,
       activeOnline: online,
-      available: online,
-      busy: 0,
-      onLeave: Math.max(0, total - online),
+      online,
+      available: Math.max(0, online - busy),
+      busy,
+      onLeave,
       pendingKycQueue: pendingKyc,
       approvedPartners: approved,
       topRatedCount: topRated,

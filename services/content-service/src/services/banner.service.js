@@ -9,33 +9,38 @@ export class BannerService {
     this.bannerRepository = bannerRepository;
   }
 
-  async getHomeBanners() {
-    // 1. Redis Cache lookup (< 5ms)
-    const cached = await contentCache.get(HOME_BANNERS_CACHE_KEY);
+  async getHomeBanners(placement = 'HOME') {
+    // 1. Redis Cache lookup (< 5ms), one entry per placement
+    const cacheKey = `${HOME_BANNERS_CACHE_KEY}:${placement}`;
+    const cached = await contentCache.get(cacheKey);
     if (cached) {
       return cached;
     }
 
     // 2. Database query with index sort (< 50ms)
-    const banners = await this.bannerRepository.findActive();
+    const banners = await this.bannerRepository.findActive({ placement });
     const formatted = (banners || []).map((b) => ({
       id: b._id?.toString() || b.id,
       title: b.title,
-      subtitle: b.subtitle || null,
+      subtitle: b.subtitle || b.description || null,
       imageUrl: b.imageUrl,
-      redirectUrl: b.redirectUrl || null,
+      mediaType: b.mediaType || 'image',
+      redirectUrl: b.redirectUrl || b.externalUrl || null,
+      deepLinkType: b.deepLinkType || 'NONE',
+      deepLinkId: b.deepLinkId || null,
+      placement: b.placement || 'HOME',
       category: b.category || null,
       displayOrder: b.displayOrder || 0,
       metadata: b.metadata || {},
     }));
 
     // 3. Store in cache
-    await contentCache.set(HOME_BANNERS_CACHE_KEY, formatted, HOME_BANNERS_CACHE_TTL);
+    await contentCache.set(cacheKey, formatted, HOME_BANNERS_CACHE_TTL);
     return formatted;
   }
 
-  async listActive() {
-    return this.getHomeBanners();
+  async listActive(placement) {
+    return this.getHomeBanners(placement);
   }
 
   async list(options) {

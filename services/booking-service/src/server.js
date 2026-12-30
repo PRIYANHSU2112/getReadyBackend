@@ -13,25 +13,26 @@ async function bootstrap() {
   try {
     await mongooseConnection.connect(config.mongoUri);
 
-    let eventPublisher = null;
-    let bookingConsumer = null;
-
+    // The connection keeps retrying in the background when RabbitMQ is down at startup.
+    // The payment consumer binds whenever it (re)connects, so paid bookings still get
+    // confirmed once the broker is back. Direct publishes are best-effort (.catch).
+    rabbitConnection = new RabbitMQConnection(config.rabbitmqUrl, 'booking-service');
     try {
-      rabbitConnection = new RabbitMQConnection(config.rabbitmqUrl, 'booking-service');
       await rabbitConnection.connect();
-      eventPublisher = new EventPublisher(rabbitConnection, 'booking-service');
-      const eventConsumer = new EventConsumer(rabbitConnection, 'booking-service');
-
-      const { app, bookingService } = createApp({ eventPublisher });
-      bookingConsumer = new BookingConsumer(eventConsumer, bookingService);
-      await bookingConsumer.start();
-
-      server = http.createServer(app);
     } catch (rabbitErr) {
-      logger.warn({ err: rabbitErr }, 'RabbitMQ connection failed on booking-service startup; continuing with degraded messaging');
-      const { app } = createApp();
-      server = http.createServer(app);
+      logger.warn({ err: rabbitErr }, 'RabbitMQ unavailable on booking-service startup; will consume once it connects');
     }
+
+    const eventPublisher = new EventPublisher(rabbitConnection, 'booking-service');
+    const { app, bookingService } = createApp({ eventPublisher });
+    try {
+      const bookingConsumer = new BookingConsumer(new EventConsumer(rabbitConnection, 'booking-service'), bookingService);
+      await bookingConsumer.start();
+    } catch (consumerErr) {
+      logger.error({ err: consumerErr }, 'Booking payment consumer failed to start; continuing without it');
+    }
+
+    server = http.createServer(app);
 
     server.listen(config.port, () => {
       logger.info(

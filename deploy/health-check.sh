@@ -120,6 +120,7 @@ SERVICES=(
   "getready-notification-service:3009:Notification Service"
   "getready-content-service:3010:Content Service"
   "getready-worker-service:3011:Worker Service"
+  "getready-membership-service:3011:Membership Service"
 )
 
 for item in "${SERVICES[@]}"; do

@@ -90,7 +90,7 @@ export class FaqRepository {
   }
 
   async listAll() {
-    return FaqModel.find().sort({ displayOrder: 1, createdAt: -1 }).lean();
+    return FaqModel.find().sort({ createdAt: -1 }).lean();
   }
 
   async create(data) {

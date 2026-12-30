@@ -3,6 +3,14 @@ import { rabbitmqPublishedTotal } from '@getready/metrics';
 import { EXCHANGES } from './constants.js';
 import { createEventEnvelope } from './envelope.js';
 
+/** Topic routing key for a PascalCase event type: "PaymentSucceeded" -> "payment.succeeded". */
+export function routingKeyFor(eventType) {
+  const [aggregate, ...action] = (String(eventType).match(/[A-Z][a-z0-9]*/g) || [String(eventType)]).map((word) =>
+    word.toLowerCase(),
+  );
+  return action.length ? `${aggregate}.${action.join('_')}` : aggregate;
+}
+
 export class EventPublisher {
   /**
    * @param {import('./connection.js').RabbitMQConnection} rabbitConnection
@@ -92,5 +100,10 @@ export class EventPublisher {
       );
       throw err;
     }
+  }
+
+  /** Publishes a domain event under its conventional routing key (see `routingKeyFor`). */
+  async publishDomainEvent(eventType, data, options = {}) {
+    return this.publish(routingKeyFor(eventType), eventType, data, options);
   }
 }

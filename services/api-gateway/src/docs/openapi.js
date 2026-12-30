@@ -14,7 +14,8 @@ export const openapiSpec = {
       "description": "Local API Gateway"
     },
     {
-      "url": "https://api.priyashu.in",
+      // "url": "https://api.ready.deepent.in",
+      "url": "https://api.getready.medimarg.in",
       "description": "Production API Gateway"
     }
   ],

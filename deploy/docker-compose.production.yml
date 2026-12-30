@@ -54,6 +54,8 @@ volumes:
     name: getready_grafana_data
   loki_data:
     name: getready_loki_data
+  promtail_data:
+    name: getready_promtail_data
 
 services:
   # =========================================================================
@@ -181,6 +183,7 @@ services:
     volumes:
       - ./monitoring/promtail/promtail-config.yml:/etc/promtail/config.yml:ro
       - /var/run/docker.sock:/var/run/docker.sock:ro
+      - promtail_data:/var/log
     command: -config.file=/etc/promtail/config.yml
     depends_on:
       - loki
@@ -216,10 +219,13 @@ services:
       NOTIFICATION_SERVICE_URL: http://notification-service:3009
       CONTENT_SERVICE_URL: http://content-service:3010
       WORKER_SERVICE_URL: http://worker-service:3011
+      MEMBERSHIP_SERVICE_URL: http://membership-service:3011
       JWT_SECRET: ${JWT_SECRET}
       DATABASE_URI: ${DATABASE_URI}
-      ALLOWED_ORIGINS: ${CORS_ORIGINS:-https://admin.ready.deepent.in,https://api.priyashu.in,https://admin.getready.example.com,https://www.getready.example.com}
-      CORS_ORIGINS: ${CORS_ORIGINS:-https://admin.ready.deepent.in,https://api.priyashu.in,https://admin.getready.example.com,https://www.getready.example.com}
+      # ALLOWED_ORIGINS: ${CORS_ORIGINS:-https://admin.ready.deepent.in,https://api.ready.deepent.in,https://api.priyashu.in,https://admin.getready.example.com,https://www.getready.example.com}
+      # CORS_ORIGINS: ${CORS_ORIGINS:-https://admin.ready.deepent.in,https://api.ready.deepent.in,https://api.priyashu.in,https://admin.getready.example.com,https://www.getready.example.com}
+      ALLOWED_ORIGINS: ${CORS_ORIGINS:-https://getready.medimarg.in,https://admin.getready.medimarg.in,https://api.getready.medimarg.in}
+      CORS_ORIGINS: ${CORS_ORIGINS:-https://getready.medimarg.in,https://admin.getready.medimarg.in,https://api.getready.medimarg.in}
       REDIS_HOST: redis
       REDIS_PORT: 6379
       REDIS_PASSWORD: ${REDIS_PASSWORD:-change_in_production}
@@ -348,6 +354,7 @@ services:
       AWS_BUCKET_NAME: ${AWS_BUCKET_NAME:-getready-production}
       AWS_ENDPOINT: ${AWS_ENDPOINT:-${AWS_S3_ENDPOINT:-https://sgp1.digitaloceanspaces.com}}
       AWS_S3_ENDPOINT: ${AWS_S3_ENDPOINT:-${AWS_ENDPOINT:-https://sgp1.digitaloceanspaces.com}}
+      USER_SERVICE_URL: http://user-service:3002
       LOG_LEVEL: ${LOG_LEVEL:-info}
       METRICS_ENABLED: 'true'
     depends_on:
@@ -415,6 +422,12 @@ services:
       REDIS_ENABLED: 'true'
       JWT_SECRET: ${JWT_SECRET}
       SLOT_HOLD_TTL_SECONDS: ${SLOT_HOLD_TTL_SECONDS:-300}
+      # Checkout reads the cart/user/catalog and charges/refunds the Glow Wallet directly.
+      # Without these it fell back to localhost and every wallet debit failed.
+      CART_SERVICE_URL: http://cart-service:3006
+      USER_SERVICE_URL: http://user-service:3002
+      CATALOG_SERVICE_URL: http://catalog-service:3004
+      WALLET_SERVICE_URL: http://wallet-service:3008
       LOG_LEVEL: ${LOG_LEVEL:-info}
       METRICS_ENABLED: 'true'
     depends_on:
@@ -448,6 +461,7 @@ services:
       CATALOG_SERVICE_URL: http://catalog-service:3004
       USER_SERVICE_URL: http://user-service:3002
       WALLET_SERVICE_URL: http://wallet-service:3008
+      MEMBERSHIP_SERVICE_URL: http://membership-service:3011
       LOG_LEVEL: ${LOG_LEVEL:-info}
       METRICS_ENABLED: 'true'
     depends_on:
@@ -481,6 +495,8 @@ services:
       RAZORPAY_KEY_SECRET: ${RAZORPAY_KEY_SECRET:-}
       RAZORPAY_WEBHOOK_SECRET: ${RAZORPAY_WEBHOOK_SECRET:-}
       JWT_SECRET: ${JWT_SECRET}
+      BOOKING_SERVICE_URL: http://booking-service:3005
+      MEMBERSHIP_SERVICE_URL: http://membership-service:3011
       LOG_LEVEL: ${LOG_LEVEL:-info}
       METRICS_ENABLED: 'true'
     depends_on:
@@ -514,6 +530,7 @@ services:
       RAZORPAY_KEY_SECRET: ${RAZORPAY_KEY_SECRET:-}
       RAZORPAY_WEBHOOK_SECRET: ${RAZORPAY_WEBHOOK_SECRET:-}
       JWT_SECRET: ${JWT_SECRET}
+      USER_SERVICE_URL: http://user-service:3002
       LOG_LEVEL: ${LOG_LEVEL:-info}
       METRICS_ENABLED: 'true'
     depends_on:
@@ -587,6 +604,7 @@ services:
       AWS_ENDPOINT: ${AWS_ENDPOINT:-${AWS_S3_ENDPOINT:-https://sgp1.digitaloceanspaces.com}}
       AWS_S3_ENDPOINT: ${AWS_S3_ENDPOINT:-${AWS_ENDPOINT:-https://sgp1.digitaloceanspaces.com}}
       JWT_SECRET: ${JWT_SECRET}
+      BOOKING_SERVICE_URL: http://booking-service:3005
       LOG_LEVEL: ${LOG_LEVEL:-info}
       METRICS_ENABLED: 'true'
     depends_on:
@@ -598,6 +616,39 @@ services:
     logging: *default-logging
     healthcheck:
       test: ['CMD-SHELL', 'wget -qO- http://127.0.0.1:3010/health || exit 1']
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+  # Glow Club plans, status and checkout. Was missing here, so membership never worked in production.
+  membership-service:
+    image: ${ECR_REGISTRY:-154458646293.dkr.ecr.ap-south-1.amazonaws.com/getready-backend}:membership-service-${IMAGE_TAG}
+    container_name: getready-membership-service
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: 3011
+      DATABASE_URI: ${DATABASE_URI}
+      RABBITMQ_URL: amqp://${RABBITMQ_USER:-admin}:${RABBITMQ_PASS:-change_in_production}@rabbitmq:5672
+      # membership-service builds its Redis URL from REDIS_HOST without the password; pass it whole.
+      REDIS_URL: redis://:${REDIS_PASSWORD:-change_in_production}@redis:6379
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-change_in_production}
+      REDIS_ENABLED: 'true'
+      JWT_SECRET: ${JWT_SECRET}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      METRICS_ENABLED: 'true'
+    depends_on:
+      - rabbitmq
+      - redis
+    networks:
+      - getready-network
+    deploy: *microservice-deploy
+    logging: *default-logging
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -qO- http://127.0.0.1:3011/health || exit 1']
       interval: 15s
       timeout: 5s
       retries: 3

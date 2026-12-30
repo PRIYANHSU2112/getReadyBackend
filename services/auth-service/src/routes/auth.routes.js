@@ -8,6 +8,9 @@ export function createAuthRoutes(controller) {
   // Admin Auth
   router.post('/admin/login', validate(authValidator, 'adminLogin'), controller.adminLogin);
   router.post('/login', validate(authValidator, 'adminLogin'), controller.adminLogin);
+  router.post('/admin/send-otp', validate(authValidator, 'adminSendOtp'), controller.adminSendOtp);
+  router.post('/admin/resend-otp', validate(authValidator, 'adminResendOtp'), controller.adminResendOtp);
+  router.post('/admin/verify-otp', validate(authValidator, 'adminVerifyOtp'), controller.adminVerifyOtp);
   router.post('/admin/forgot-password', validate(authValidator, 'adminForgotPassword'), controller.adminForgotPassword);
   router.post('/admin/reset-password', validate(authValidator, 'adminResetPassword'), controller.adminResetPassword);
 
@@ -20,6 +23,7 @@ export function createAuthRoutes(controller) {
   router.post('/refresh-token', validate(authValidator, 'refreshToken'), controller.refreshToken);
   router.post('/logout', validate(authValidator, 'logout'), controller.logout);
   router.get('/me', controller.getMe);
+  router.post('/internal/revoke-user-tokens', controller.internalRevokeUserTokens);
 
   return router;
 }

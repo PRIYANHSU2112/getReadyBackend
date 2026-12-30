@@ -68,6 +68,9 @@ export const promotionValidator = {
     code: Joi.string().trim().uppercase().required(),
     name: Joi.string().trim().required(),
     description: Joi.string().trim().optional().allow(null, ''),
+    targetAudience: Joi.string()
+      .valid('ALL_CUSTOMERS', 'NEW_USERS', 'DORMANT_30_DAYS', 'VIP_MEMBERS')
+      .default('ALL_CUSTOMERS'),
     scope: Joi.string().valid(...Object.values(PROMOTION_SCOPE)).required(),
     benefitType: Joi.string().valid(...Object.values(PROMOTION_BENEFIT_TYPE)).required(),
     eligibility: Joi.object({
@@ -123,6 +126,9 @@ export const promotionValidator = {
   adminUpdatePromotion: Joi.object({
     name: Joi.string().trim().optional(),
     description: Joi.string().trim().optional().allow(null, ''),
+    targetAudience: Joi.string()
+      .valid('ALL_CUSTOMERS', 'NEW_USERS', 'DORMANT_30_DAYS', 'VIP_MEMBERS')
+      .optional(),
     scope: Joi.string().valid(...Object.values(PROMOTION_SCOPE)).optional(),
     benefitType: Joi.string().valid(...Object.values(PROMOTION_BENEFIT_TYPE)).optional(),
     eligibility: Joi.object().optional(),

@@ -15,6 +15,11 @@ export function createWalletRoutes(walletController) {
   // Public webhook route
   router.post('/webhook/razorpay', walletController.handleRazorpayWebhook);
 
+  // Internal: booking checkout pays from / refunds to the wallet (gateway: admin-only)
+  router.post('/internal/booking-debit', validate(walletValidator.bookingDebit), walletController.bookingDebit);
+  router.post('/internal/booking-refund', validate(walletValidator.bookingRefund), walletController.bookingRefund);
+  router.post('/internal/booking-cancel-credit', validate(walletValidator.bookingCancelCredit), walletController.bookingCancelCredit);
+
   // Admin and list routes
   router.get('/kpis', walletController.getKpis);
   router.get('/', walletController.listWallets);

@@ -43,6 +43,7 @@ services:
     environment:
       RABBITMQ_DEFAULT_USER: guest
       RABBITMQ_DEFAULT_PASS: guest
+      RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS: "-rabbit vm_memory_high_watermark 0.85"
     healthcheck:
       test: ['CMD', 'rabbitmq-diagnostics', 'check_running']
       interval: 10s
@@ -52,9 +53,13 @@ services:
     networks:
       - getready-dev-network
 
+  # Search and observability containers are opt-in: no default service depends on them, and
+  # together they take about half of a 4 GB Docker VM, starving the services the app calls.
+  # Start them with `docker compose -f docker-compose.dev.yml --profile search --profile observability up -d`.
   elasticsearch:
     image: elasticsearch:8.15.0
     container_name: getready-dev-elasticsearch
+    profiles: ['search']
     init: true
     restart: unless-stopped
     ports:
@@ -71,6 +76,7 @@ services:
   kibana:
     image: kibana:8.15.0
     container_name: getready-dev-kibana
+    profiles: ['search']
     init: true
     restart: unless-stopped
     ports:
@@ -89,6 +95,7 @@ services:
   prometheus:
     image: prom/prometheus:v2.54.1
     container_name: getready-dev-prometheus
+    profiles: ['observability']
     init: true
     restart: unless-stopped
     volumes:
@@ -102,6 +109,7 @@ services:
   grafana:
     image: grafana/grafana:11.2.0
     container_name: getready-dev-grafana
+    profiles: ['observability']
     init: true
     restart: unless-stopped
     environment:
@@ -120,6 +128,7 @@ services:
   loki:
     image: grafana/loki:3.0.0
     container_name: getready-dev-loki
+    profiles: ['observability']
     init: true
     restart: unless-stopped
     ports:
@@ -143,6 +152,7 @@ services:
     restart: unless-stopped
     ports:
       - '3000:3000'
+      - '8080:3000'
     env_file:
       - .env.development
     environment:
@@ -261,6 +271,7 @@ services:
       PORT: 3003
       DATABASE_URI: ${DATABASE_URI}
       RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672
+      USER_SERVICE_URL: http://user-service:3002
       LINODE_OBJECT_BUCKET: satyakabir-bucket
       LINODE_OBJECT_STORAGE_REGION: sgp1
       LINODE_OBJECT_STORAGE_ENDPOINT: https://sgp1.digitaloceanspaces.com
@@ -329,6 +340,9 @@ services:
       USER_SERVICE_URL: http://user-service:3002
       BEAUTICIAN_SERVICE_URL: http://beautician-service:3003
       CATALOG_SERVICE_URL: http://catalog-service:3004
+      CART_SERVICE_URL: http://cart-service:3006
+      # Checkout charges/refunds the Glow Wallet directly; without this every wallet debit failed.
+      WALLET_SERVICE_URL: http://wallet-service:3008
     depends_on:
       - rabbitmq
       - redis
@@ -353,6 +367,9 @@ services:
       DATABASE_URI: ${DATABASE_URI}
       RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672
       CATALOG_SERVICE_URL: http://catalog-service:3004
+      USER_SERVICE_URL: http://user-service:3002
+      WALLET_SERVICE_URL: http://wallet-service:3008
+      MEMBERSHIP_SERVICE_URL: http://membership-service:3011
     depends_on:
       - rabbitmq
     networks:
@@ -371,12 +388,12 @@ services:
       - ./services/payment-service:/app/services/payment-service
       - ./packages:/app/packages
     environment:
+      BOOKING_SERVICE_URL: http://booking-service:3005
+      MEMBERSHIP_SERVICE_URL: http://membership-service:3011
       NODE_ENV: development
       PORT: 3007
       DATABASE_URI: ${DATABASE_URI}
       RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672
-      RAZORPAY_KEY_ID: rzp_test_SwGnzVleE55oE8
-      RAZORPAY_KEY_SECRET: wg33MCoTYvfPf28NHg5uK6Qi
     depends_on:
       - rabbitmq
     networks:
@@ -440,6 +457,7 @@ services:
       - ./services/content-service:/app/services/content-service
       - ./packages:/app/packages
     environment:
+      BOOKING_SERVICE_URL: http://booking-service:3005
       NODE_ENV: development
       PORT: 3010
       DATABASE_URI: ${DATABASE_URI}
@@ -474,6 +492,7 @@ services:
     environment:
       NODE_ENV: development
       PORT: 3011
+      WORKER_SERVICE_PORT: 3011
       DATABASE_URI: ${DATABASE_URI}
       RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672
       REDIS_URL: redis://redis:6379
@@ -508,11 +527,18 @@ services:
     environment:
       NODE_ENV: development
       PORT: 3011
+      MEMBERSHIP_PORT: 3011
       DATABASE_URI: ${DATABASE_URI}
       REDIS_URL: redis://redis:6379
       RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672
     depends_on:
       - rabbitmq
       - redis
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -qO- http://127.0.0.1:3011/health || exit 1']
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
     networks:
       - getready-dev-network

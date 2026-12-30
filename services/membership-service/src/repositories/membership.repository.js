@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import mongoose from 'mongoose';
 import {
   MembershipPlanModel,
   UserMembershipModel,
@@ -489,11 +490,57 @@ export class MembershipRepository {
    */
   async findSubscriptions(filter = {}, { skip = 0, limit = 20, sort = { createdAt: -1 } } = {}) {
     const [items, total] = await Promise.all([
-      UserMembershipModel.find(filter).sort(sort).skip(skip).limit(limit).lean().exec(),
+      UserMembershipModel.find(filter)
+        .populate('planId', 'name planCode price')
+        .sort(sort)
+        .skip(skip)
+        .limit(limit)
+        .lean()
+        .exec(),
       UserMembershipModel.countDocuments(filter).exec(),
     ]);
 
-    return { items, total };
+    const userMap = new Map();
+    const objectIds = [
+      ...new Set(
+        items
+          .map((item) => item.userId)
+          .filter((id) => id && mongoose.Types.ObjectId.isValid(String(id)))
+          .map((id) => new mongoose.Types.ObjectId(String(id)))
+      ),
+    ];
+
+    if (objectIds.length > 0 && mongoose.connection?.db) {
+      try {
+        const users = await mongoose.connection.db
+          .collection('users')
+          .find(
+            { _id: { $in: objectIds } },
+            { projection: { name: 1, fullName: 1, phone: 1, email: 1 } }
+          )
+          .toArray();
+        for (const u of users) {
+          userMap.set(u._id.toString(), u);
+        }
+      } catch {
+        // Non-fatal: fall back to userId suffix if users collection is unavailable
+      }
+    }
+
+    const enriched = items.map((item) => {
+      const user = userMap.get(String(item.userId));
+      return {
+        ...item,
+        customerName: user?.name || user?.fullName || null,
+        phone: user?.phone || null,
+        customerEmail: user?.email || null,
+        planName: item.planSnapshot?.name || item.planId?.name || item.planCode || null,
+        subscribedOn: item.startDate || item.createdAt || null,
+        expiresOn: item.endDate || null,
+      };
+    });
+
+    return { items: enriched, total };
   }
 
   /**

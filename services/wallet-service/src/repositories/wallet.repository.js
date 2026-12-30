@@ -124,6 +124,26 @@ export class WalletRepository {
   async save(wallet, session = null) {
     return wallet.save({ session });
   }
+
+  /**
+   * Atomic balance credit ($inc) so concurrent credits never overwrite each other.
+   */
+  async incrementBalance(userId, amount, walletType = WalletType.CUSTOMER) {
+    return WalletModel.findOneAndUpdate(
+      { userId: String(userId), walletType },
+      { $inc: { balance: amount } },
+      { new: true },
+    );
+  }
+
+  /** Atomic debit: null when the balance can't cover it, so two checkouts can't overspend. */
+  async decrementBalanceIfSufficient(userId, amount, walletType = WalletType.CUSTOMER) {
+    return WalletModel.findOneAndUpdate(
+      { userId: String(userId), walletType, balance: { $gte: amount } },
+      { $inc: { balance: -amount } },
+      { new: true },
+    );
+  }
 }
 
 export class WalletTransactionRepository {
@@ -142,6 +162,16 @@ export class WalletTransactionRepository {
     return WalletTransactionModel.findOne({ referenceId: id }).lean();
   }
 
+  /** The wallet payment (or its refund) recorded for one booking. */
+  async findBookingTransaction(bookingId, type, category, source) {
+    return WalletTransactionModel.findOne({
+      referenceId: String(bookingId),
+      type,
+      category,
+      ...(source ? { 'metadata.source': source } : {}),
+    }).lean();
+  }
+
   async findByRazorpayOrderId(orderId) {
     return WalletTransactionModel.findOne({ razorpayOrderId: orderId });
   }
@@ -150,10 +180,40 @@ export class WalletTransactionRepository {
     return WalletTransactionModel.findOne({ razorpayPaymentId: paymentId });
   }
 
+  /**
+   * Atomically claims a PENDING top-up (PENDING → COMPLETED). Returns null if it was
+   * already claimed, belongs to another user, or is not a top-up, so the wallet is
+   * credited at most once even when client verify and webhook race.
+   */
+  async claimPendingTopup(orderId, { userId = null, razorpayPaymentId }) {
+    const filter = { razorpayOrderId: orderId, status: 'PENDING', category: 'TOPUP' };
+    if (userId) filter.userId = String(userId);
+    return WalletTransactionModel.findOneAndUpdate(
+      filter,
+      { $set: { status: 'COMPLETED', razorpayPaymentId } },
+      { new: true },
+    );
+  }
+
+  async markPendingTopupFailed(orderId, failureReason) {
+    return WalletTransactionModel.findOneAndUpdate(
+      { razorpayOrderId: orderId, status: 'PENDING', category: 'TOPUP' },
+      { $set: { status: 'FAILED', description: failureReason } },
+      { new: true },
+    );
+  }
+
+  async setBalanceAfter(id, balanceAfter) {
+    return WalletTransactionModel.updateOne({ _id: id }, { $set: { balanceAfter } });
+  }
+
   async listByUser(userId, { limit = 20, skip = 0, type = null, category = null } = {}) {
     const query = { userId: String(userId) };
     if (type) query.type = type.toUpperCase();
-    if (category) query.category = category.toUpperCase();
+    if (category) {
+      const categories = String(category).toUpperCase().split(',').filter(Boolean);
+      query.category = categories.length > 1 ? { $in: categories } : categories[0];
+    }
 
     const [transactions, total] = await Promise.all([
       WalletTransactionModel.find(query).sort({ createdAt: -1 }).skip(skip).limit(limit).lean(),
@@ -202,7 +262,9 @@ export class PayoutRequestRepository {
 
   async listAll({ limit = 25, skip = 0, status = null } = {}) {
     const query = {};
-    if (status) query.status = status;
+    if (status && String(status).toUpperCase() !== 'ALL') {
+      query.status = String(status).toUpperCase();
+    }
     const [payouts, total] = await Promise.all([
       PayoutRequestModel.find(query).sort({ createdAt: -1 }).skip(skip).limit(limit).lean(),
       PayoutRequestModel.countDocuments(query),

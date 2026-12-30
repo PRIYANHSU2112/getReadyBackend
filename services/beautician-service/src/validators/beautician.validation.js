@@ -1,5 +1,36 @@
 import Joi from 'joi';
 
+// Shared shapes so self-service and admin schemas stay in step.
+const genderSchema = Joi.string().valid('MALE', 'FEMALE', 'OTHER', 'male', 'female', 'other');
+
+const geoPointSchema = Joi.object({
+  type: Joi.string().valid('Point').default('Point'),
+  coordinates: Joi.array().items(Joi.number()).length(2),
+});
+
+const addressSchema = Joi.object({
+  line1: Joi.string().trim().max(200).optional().allow(''),
+  line2: Joi.string().trim().max(200).optional().allow(''),
+  city: Joi.string().trim().max(100).optional().allow(''),
+  state: Joi.string().trim().max(100).optional().allow(''),
+  pincode: Joi.string().trim().pattern(/^[1-9][0-9]{5}$/).optional().allow(''),
+  country: Joi.string().trim().max(100).optional().allow(''),
+  location: geoPointSchema.optional(),
+});
+
+const workingHoursSchema = Joi.object({
+  start: Joi.string().pattern(/^([01]\d|2[0-3]):[0-5]\d$/),
+  end: Joi.string().pattern(/^([01]\d|2[0-3]):[0-5]\d$/),
+});
+
+const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+
+const emergencyContactSchema = Joi.object({
+  name: Joi.string().trim().max(120).optional().allow(null, ''),
+  phone: Joi.string().trim().pattern(/^[+]?[0-9]{10,15}$/).optional().allow(null, ''),
+  relation: Joi.string().trim().max(60).optional().allow(null, ''),
+});
+
 export const beauticianValidator = {
   createProfile: Joi.object({
     bio: Joi.string().trim().max(1000).optional().allow(null, ''),
@@ -7,10 +38,39 @@ export const beauticianValidator = {
     skills: Joi.array().items(Joi.string()).default([]),
   }),
 
+  // Self-service profile edit. `validate()` strips unknown keys, so anything a
+  // beautician may change has to be listed here; status/KYC fields stay admin-only.
   updateProfile: Joi.object({
     bio: Joi.string().trim().max(1000).optional().allow(null, ''),
     experienceYears: Joi.number().min(0).max(50).optional(),
     skills: Joi.array().items(Joi.string()).optional(),
+
+    // Identity (persisted on the user record via user-service)
+    gender: genderSchema.optional(),
+    dateOfBirth: Joi.date().iso().max('now').optional().allow(null),
+
+    // Contact
+    languages: Joi.array().items(Joi.string().trim().max(50)).max(20).optional(),
+    alternatePhone: Joi.string().trim().pattern(/^[+]?[0-9]{10,15}$/).optional().allow(null, ''),
+    emergencyContact: emergencyContactSchema.optional(),
+
+    // Address & service area
+    address: addressSchema.optional(),
+    serviceRadiusKm: Joi.number().min(1).max(100).optional(),
+
+    // Availability
+    workingHours: workingHoursSchema.optional(),
+    workingDays: Joi.array().items(Joi.string().valid(...WEEKDAYS)).unique().optional(),
+  }).min(1),
+
+  // PAN upload: the file itself is validated by multer's KYC filter.
+  uploadPanCard: Joi.object({
+    docNumber: Joi.string()
+      .trim()
+      .uppercase()
+      .pattern(/^[A-Z]{5}[0-9]{4}[A-Z]$/)
+      .required()
+      .messages({ 'string.pattern.base': 'docNumber must be a valid PAN (e.g. ABCDE1234F)' }),
   }),
 
   createWorkHistory: Joi.object({

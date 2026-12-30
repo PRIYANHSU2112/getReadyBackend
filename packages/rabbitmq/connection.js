@@ -16,6 +16,26 @@ export class RabbitMQConnection {
     this.isConnecting = false;
     this.isClosing = false;
     this.reconnectAttempts = 0;
+    this.readyListeners = new Set();
+  }
+
+  /**
+   * Runs `listener(channel)` after every successful connect, including reconnects, so
+   * consumers can (re)bind their queues on the fresh channel. Returns an unsubscribe function.
+   */
+  onReady(listener) {
+    this.readyListeners.add(listener);
+    return () => this.readyListeners.delete(listener);
+  }
+
+  async #notifyReady() {
+    for (const listener of this.readyListeners) {
+      try {
+        await listener(this.channel);
+      } catch (err) {
+        logger.error({ err, service: this.serviceName }, 'RabbitMQ ready listener failed');
+      }
+    }
   }
 
   async connect() {
@@ -67,6 +87,7 @@ export class RabbitMQConnection {
 
       logger.info({ service: this.serviceName }, 'RabbitMQ connected and base topology asserted');
       this.isConnecting = false;
+      await this.#notifyReady();
       return { connection: this.connection, channel: this.channel };
     } catch (err) {
       this.isConnecting = false;

@@ -74,6 +74,12 @@ const promotionSchema = new mongoose.Schema(
       trim: true,
       default: null,
     },
+    targetAudience: {
+      type: String,
+      enum: ['ALL_CUSTOMERS', 'NEW_USERS', 'DORMANT_30_DAYS', 'VIP_MEMBERS'],
+      default: 'ALL_CUSTOMERS',
+      index: true,
+    },
     scope: {
       type: String,
       enum: Object.values(PROMOTION_SCOPE),

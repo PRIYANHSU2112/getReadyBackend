@@ -8,6 +8,10 @@ export function createPaymentRoutes(paymentController) {
   // Public webhook route
   router.post('/webhook', paymentController.handleWebhook);
 
+  // Service-to-service: refund a cancelled booking's online payment (gateway keeps it admin-only).
+  // Registered before /:id so "internal" is never read as a payment id.
+  router.post('/internal/booking-refund', validate(paymentValidator.bookingRefund), paymentController.bookingRefund);
+
   // Admin and list routes
   router.get('/kpis', paymentController.getKpis);
   router.get('/', paymentController.listPayments);

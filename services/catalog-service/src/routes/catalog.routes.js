@@ -4,9 +4,28 @@ import { validate } from '@getready/validation';
 import { catalogValidator } from '../validators/catalog.validation.js';
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
-const serviceUpload = upload.fields([
+
+// Service media: gallery images + short videos. Videos need a higher size cap.
+const SERVICE_MEDIA_MIME = /^(image\/(jpeg|png|webp|heic|heif)|video\/(mp4|quicktime|webm|3gpp|x-m4v))$/;
+const serviceMediaUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 50 * 1024 * 1024 },
+  fileFilter: (req, file, cb) => {
+    const isVideoField = file.fieldname === 'videos';
+    const ok = SERVICE_MEDIA_MIME.test(file.mimetype) && file.mimetype.startsWith('video/') === isVideoField;
+    if (ok) return cb(null, true);
+    const err = new Error(
+      isVideoField ? 'Videos must be MP4, MOV, WEBM or 3GP.' : 'Images must be JPEG, PNG, WEBP or HEIC.',
+    );
+    err.statusCode = 400;
+    err.code = 'VALIDATION_ERROR';
+    return cb(err);
+  },
+});
+const serviceUpload = serviceMediaUpload.fields([
   { name: 'thumbnail', maxCount: 1 },
-  { name: 'images', maxCount: 5 },
+  { name: 'images', maxCount: 6 },
+  { name: 'videos', maxCount: 2 },
 ]);
 
 export function createCategoryRoutes(ctrl) {
@@ -34,6 +53,12 @@ export function createServiceRoutes(ctrl) {
   router.get('/public/:slug', ctrl.getPublicBySlug);
   router.patch('/reorder', ctrl.list);
   router.get('/admin/stats', ctrl.getAdminStats);
+  // Beautician "My Services" — scoped to the caller, so must sit before "/:id".
+  router.get('/mine', ctrl.listMine);
+  router.get('/mine/:id', ctrl.getMine);
+  router.patch('/mine/:id', serviceUpload, validate(catalogValidator, 'updateService'), ctrl.updateMine);
+  router.patch('/mine/:id/status', ctrl.setMineStatus);
+  router.delete('/mine/:id', ctrl.removeMine);
   router.get('/', ctrl.list);
   router.post('/', serviceUpload, validate(catalogValidator, 'createService'), ctrl.create);
   router.get('/:id', ctrl.getById);
@@ -61,6 +86,11 @@ export function createPackageRoutes(ctrl) {
   router.get('/public/slug/:slug', ctrl.getPublicBySlug);
   router.get('/public/:id', ctrl.getPublicById);
   router.get('/admin/stats', ctrl.getAdminStats);
+  // Beautician "My Packages" — caller-scoped, registered before "/:id".
+  router.get('/mine', ctrl.listMine);
+  router.get('/mine/:id', ctrl.getMine);
+  router.patch('/mine/:id', serviceUpload, ctrl.updateMine);
+  router.delete('/mine/:id', ctrl.removeMine);
   router.get('/', ctrl.listAdmin);
   router.post('/', serviceUpload, validate(catalogValidator, 'createPackage'), ctrl.create);
   router.patch('/:id', serviceUpload, ctrl.update);

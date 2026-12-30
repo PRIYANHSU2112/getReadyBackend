@@ -6,7 +6,9 @@ export class MemberRepository {
   }
 
   async findActiveByUserId(userId) {
-    return MemberModel.find({ userId, deletedAt: null }).sort({ createdAt: -1 }).lean();
+    // .lean() skips the model's toJSON, so `id` must be added here; clients key members by it.
+    const rows = await MemberModel.find({ userId, deletedAt: null }).sort({ createdAt: -1 }).lean();
+    return rows.map((m) => ({ ...m, id: m._id?.toString() }));
   }
 
   async findAndCount(filter = {}, { skip = 0, limit = 25, sort = { createdAt: -1 } } = {}) {

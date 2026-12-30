@@ -11,10 +11,14 @@ import { createMetricsMiddleware, metricsEndpointHandler } from '@getready/metri
 import { ApiResponse, HttpStatus, ErrorCodes } from '@getready/errors';
 import { config } from './config/index.js';
 import { gatewayIdentityMiddleware } from './middleware/auth.js';
+import { gatewayAccessGuard } from './middleware/accessPolicy.js';
 import { createGatewayRouter } from './proxy/routes.js';
 import { createUploadRouter } from './routes/upload.routes.js';
 import { createSystemHealthRouter } from './routes/systemHealth.routes.js';
+import { createAdminSearchRouter } from './routes/adminSearch.routes.js';
+import { createComplianceRouter } from './routes/compliance.routes.js';
 import { openapiSpec } from './docs/openapi.js';
+import { emitToRooms } from './realtime/socketServer.js';
 
 export function createApp(deps = {}) {
   const app = express();
@@ -27,11 +31,9 @@ export function createApp(deps = {}) {
 
   // Permitted CORS Origins (explicit whitelist + pattern matching for secure subdomains)
   const explicitAllowedOrigins = new Set([
-    'https://admin.ready.deepent.in',
-    'https://api.priyashu.in',
-    'https://admin.getready.example.com',
-    'https://www.getready.example.com',
-    'https://getready-admin.vercel.app',
+    'https://getready.medimarg.in',
+    'https://admin.getready.medimarg.in',
+    'https://api.getready.medimarg.in',
     'http://localhost:3000',
     'http://localhost:5173',
     'http://localhost:5174',
@@ -57,8 +59,9 @@ export function createApp(deps = {}) {
 
       // Allow trusted domain patterns (admin dashboard, mobile web, preview deployments)
       const isTrustedPattern =
-        /^https?:\/\/([a-z0-9-]+\.)*ready\.deepent\.in$/i.test(cleanOrigin) ||
-        /^https?:\/\/([a-z0-9-]+\.)*priyashu\.in$/i.test(cleanOrigin) ||
+        // /^https?:\/\/([a-z0-9-]+\.)*ready\.deepent\.in$/i.test(cleanOrigin) ||
+        // /^https?:\/\/([a-z0-9-]+\.)*priyashu\.in$/i.test(cleanOrigin) ||
+        /^https?:\/\/([a-z0-9-]+\.)*getready\.medimarg\.in$/i.test(cleanOrigin) ||
         /^https?:\/\/([a-z0-9-]+\.)*vercel\.app$/i.test(cleanOrigin) ||
         /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(cleanOrigin);
 
@@ -84,10 +87,6 @@ export function createApp(deps = {}) {
       'Origin',
       'x-correlation-id',
       'x-request-id',
-      'x-user-id',
-      'x-user-role',
-      'x-user-email',
-      'x-user-phone',
       'Range',
     ],
     exposedHeaders: [
@@ -171,11 +170,34 @@ export function createApp(deps = {}) {
   app.use('/health/system', createSystemHealthRouter());
   app.use('/api/v1/system/health', createSystemHealthRouter());
 
-  // Identity Middleware
+  // Internal Socket.IO broadcast endpoint (called by downstream microservices like content-service)
+  app.post('/internal/socket/emit', express.json({ limit: '1mb' }), (req, res) => {
+    const expectedSecret = process.env.INTERNAL_API_SECRET || 'getready-internal-socket-secret';
+    if (req.headers['x-internal-secret'] !== expectedSecret) {
+      return ApiResponse.error(res, 'Forbidden', HttpStatus.FORBIDDEN, ErrorCodes.FORBIDDEN);
+    }
+    const { rooms, event, data } = req.body || {};
+    if (!event) {
+      return ApiResponse.error(res, 'Event name required', HttpStatus.BAD_REQUEST, ErrorCodes.VALIDATION_ERROR);
+    }
+    emitToRooms(rooms, event, data);
+    return ApiResponse.success(res, { emitted: true }, 'Event emitted');
+  });
+
+  // Public Google Play Compliance pages (/privacyPolicy, /userban, /beautician/*) & ban API
+  app.use(createComplianceRouter());
+
+  // Identity Middleware (strips client-sent x-user-* headers, sets them only from a verified token)
   app.use(gatewayIdentityMiddleware);
+
+  // Access Guard (deny-by-default: public allow-list, authenticated default, admin-only routes)
+  app.use(gatewayAccessGuard);
 
   // Central Upload Route (Presign & Direct Object Storage Upload)
   app.use('/api/v1/uploads', createUploadRouter());
+
+  // Admin global search (parallel fan-out across domain services; admin-only via access guard)
+  app.use('/api/v1/admin/search', createAdminSearchRouter());
 
   // Mount Downstream Microservice Proxies
   app.use(createGatewayRouter(deps.services || {}));

@@ -20,6 +20,30 @@ export class PaymentRepository {
     return PaymentModel.findOne({ razorpayOrderId: orderId });
   }
 
+  async findByIdempotencyKey(userId, idempotencyKey) {
+    return PaymentModel.findOne({ userId, idempotencyKey });
+  }
+
+  /**
+   * Atomically moves a PENDING payment to SUCCESS. Returns null when it was already
+   * claimed (e.g. client verify and webhook racing), so the success path runs once.
+   */
+  async claimPendingAsSuccess(orderId, { razorpayPaymentId, razorpaySignature = null }) {
+    return PaymentModel.findOneAndUpdate(
+      { razorpayOrderId: orderId, status: 'PENDING' },
+      { $set: { status: 'SUCCESS', razorpayPaymentId, razorpaySignature } },
+      { new: true },
+    );
+  }
+
+  async markPendingAsFailed(orderId, failureReason) {
+    return PaymentModel.findOneAndUpdate(
+      { razorpayOrderId: orderId, status: 'PENDING' },
+      { $set: { status: 'FAILED', failureReason } },
+      { new: true },
+    );
+  }
+
   async findByBookingId(bookingId) {
     if (mongoose.Types.ObjectId.isValid(bookingId)) {
       return PaymentModel.find({ bookingId: new mongoose.Types.ObjectId(bookingId) });

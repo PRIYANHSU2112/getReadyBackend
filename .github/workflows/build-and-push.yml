@@ -37,6 +37,7 @@ jobs:
           - notification-service
           - content-service
           - worker-service
+          - membership-service
 
     steps:
 

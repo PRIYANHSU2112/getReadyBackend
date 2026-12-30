@@ -1,4 +1,39 @@
+import { randomUUID } from 'node:crypto';
 import { logger } from '@getready/logger';
+import { routingKeyFor } from './publisher.js';
+
+/**
+ * Publisher stand-in whose `publishDomainEvent` stores the event in an outbox collection
+ * instead of sending it. An OutboxPublisher relays the rows once RabbitMQ is reachable,
+ * so an event (e.g. PaymentSucceeded) survives a broker outage or a restart.
+ */
+export class OutboxEventRecorder {
+  /**
+   * @param {import('mongoose').Model} outboxModel - schema compatible with BookingOutbox
+   * @param {string} aggregateType - e.g. "Payment"
+   */
+  constructor(outboxModel, aggregateType) {
+    this.outboxModel = outboxModel;
+    this.aggregateType = aggregateType;
+  }
+
+  async publishDomainEvent(eventType, data, options = {}) {
+    const eventId = randomUUID();
+    await this.outboxModel.create({
+      eventId,
+      aggregateType: this.aggregateType,
+      aggregateId: String(options.aggregateId || eventId),
+      eventType,
+      eventVersion: options.eventVersion || 1,
+      routingKey: routingKeyFor(eventType),
+      payload: data,
+      correlationId: options.correlationId || eventId,
+      causationId: options.causationId || eventId,
+      status: 'PENDING',
+    });
+    return { eventId, eventType };
+  }
+}
 
 export class OutboxPublisher {
   /**
@@ -13,15 +48,23 @@ export class OutboxPublisher {
     this.pollIntervalMs = options.pollIntervalMs || 2000;
     this.timer = null;
     this.isRunning = false;
+    this.isPolling = false;
   }
 
   start() {
     if (this.timer) return;
     this.isRunning = true;
     this.timer = setInterval(() => {
-      this.publishPending().catch((err) => {
-        logger.error({ err }, 'Error during outbox polling');
-      });
+      // A slow database round-trip must not let two polls publish the same rows.
+      if (this.isPolling) return;
+      this.isPolling = true;
+      this.publishPending()
+        .catch((err) => {
+          logger.error({ err }, 'Error during outbox polling');
+        })
+        .finally(() => {
+          this.isPolling = false;
+        });
     }, this.pollIntervalMs);
     logger.info('OutboxPublisher background polling started');
   }
@@ -37,6 +80,8 @@ export class OutboxPublisher {
 
   async publishPending() {
     if (!this.outboxModel || !this.eventPublisher) return 0;
+    // While the broker is down, leave rows PENDING instead of spending their retry attempts.
+    if (this.eventPublisher.rabbitConnection?.isReady?.() === false) return 0;
 
     const pending = await this.outboxModel
       .find({ status: 'PENDING', attempts: { $lt: 5 } })

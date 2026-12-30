@@ -24,6 +24,8 @@ const selectedServiceSchema = new mongoose.Schema(
 const packageMetaSchema = new mongoose.Schema(
   {
     subtitle: { type: String, trim: true, default: null },
+    packageType: { type: String, enum: ['FIXED', 'CUSTOM'], default: 'FIXED' },
+    selectCount: { type: Number, default: null, min: 0 },
     selectionRule: {
       minSelect: { type: Number, default: null, min: 0 },
       maxSelect: { type: Number, default: null, min: 0 },
@@ -108,6 +110,8 @@ const benefitsSchema = new mongoose.Schema(
     couponCode: { type: String, trim: true, uppercase: true, default: null },
     usePoints: { type: Boolean, default: false },
     useCashback: { type: Boolean, default: false },
+    // Glow Wallet balance pays first, on by default; it combines with any one saving above.
+    useWallet: { type: Boolean, default: true },
     membershipOptIn: { type: Boolean, default: false },
   },
   { _id: false },
@@ -132,6 +136,8 @@ const pricingSchema = new mongoose.Schema(
     pointsDeduction: { type: Number, default: 0, min: 0 },
     cashbackDeduction: { type: Number, default: 0, min: 0 },
     grandTotal: { type: Number, default: 0, min: 0 },
+    walletDeduction: { type: Number, default: 0, min: 0 },
+    payableAmount: { type: Number, default: 0, min: 0 },
     savings: { type: Number, default: 0, min: 0 },
     earnPoints: { type: Number, default: 0, min: 0 },
     upsell: { type: upsellSchema, default: null },

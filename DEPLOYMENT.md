@@ -179,7 +179,7 @@ NODE_ENV=production
 PORT=3000
 GATEWAY_PORT=3000
 APP_NAME=getready-api-gateway
-APP_URL=https://api.getready.example.com
+APP_URL=https://api.getready.medimarg.in
 SWAGGER_ENABLED=false
 
 # MongoDB Atlas URI (Strictly process.env.DATABASE_URI)
@@ -218,6 +218,8 @@ JWT_REFRESH_EXPIRES_IN=7d
 
 # CORS Allowed Origins
 CORS_ORIGINS=https://admin.getready.example.com,https://www.getready.example.com
+
+
 
 # Logging & Monitoring
 LOG_LEVEL=info

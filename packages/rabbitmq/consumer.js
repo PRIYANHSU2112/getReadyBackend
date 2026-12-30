@@ -19,10 +19,18 @@ export class EventConsumer {
     this.serviceName = serviceName;
     this.prefetch = options.prefetch || 10;
     this.consumers = new Map();
+    this.subscriptions = [];
+    // A reconnect creates a new channel with no consumers; bind every subscription again on it.
+    this.rabbitConnection.onReady?.(async () => {
+      for (const subscription of this.subscriptions) {
+        await this.#bind(subscription);
+      }
+    });
   }
 
   /**
    * Subscribe a handler to a set of routing keys on the domain events exchange.
+   * When RabbitMQ is not connected yet, the subscription starts as soon as it is.
    *
    * @param {string} queueName - Unique queue name, e.g. "notification-service.user-events"
    * @param {string[]} routingPatterns - e.g. ["user.created", "booking.#"]
@@ -30,6 +38,16 @@ export class EventConsumer {
    * @param {object} [options]
    */
   async subscribe(queueName, routingPatterns, handler, options = {}) {
+    const subscription = { queueName, routingPatterns, handler, options };
+    this.subscriptions.push(subscription);
+    if (this.rabbitConnection.isReady?.() === false) {
+      logger.warn({ service: this.serviceName, queue: queueName }, 'RabbitMQ not connected; consumer will start on connect');
+      return null;
+    }
+    return this.#bind(subscription);
+  }
+
+  async #bind({ queueName, routingPatterns, handler, options }) {
     const channel = this.rabbitConnection.getChannel();
     await channel.prefetch(options.prefetch || this.prefetch);
 

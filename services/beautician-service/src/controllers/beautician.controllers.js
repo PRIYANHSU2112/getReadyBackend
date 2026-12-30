@@ -8,7 +8,32 @@ export class BeauticianProfileController {
   getMyProfile = async (req, res) => {
     const userId = req.headers['x-user-id'] || req.user?.id;
     const profile = await this.profileService.getMyProfile(userId);
-    return ApiResponse.success(res, profile, 'Profile fetched successfully');
+    return ApiResponse.success(res, await this.withUser(profile, userId), 'Profile fetched successfully');
+  };
+
+  // Adds the identity (name, phone, email, gender, dob, languages) owned by user-service, so the
+  // app can render the profile from this single call instead of depending on a second lookup.
+  withUser = async (profile, userId) => {
+    const doc = typeof profile?.toObject === 'function' ? profile.toObject() : { ...profile };
+    let u = null;
+    try {
+      u = (await this.profileService.userClient?.getUserById(userId)) || null;
+    } catch {
+      u = null;
+    }
+    if (u) {
+      doc.user = {
+        id: u.id || u._id,
+        name: u.name || null,
+        phone: u.phone || null,
+        email: u.email || null,
+        gender: u.gender || null,
+        dob: u.dob || null,
+        languages: u.languages || [],
+        avatar: u.profileImage?.url || u.profileImageUrl || null,
+      };
+    }
+    return doc;
   };
 
   createProfile = async (req, res) => {
@@ -20,13 +45,19 @@ export class BeauticianProfileController {
   updateProfile = async (req, res) => {
     const userId = req.headers['x-user-id'] || req.user?.id;
     const profile = await this.profileService.updateProfile(userId, req.body);
-    return ApiResponse.success(res, profile, 'Profile updated successfully');
+    return ApiResponse.success(res, await this.withUser(profile, userId), 'Profile updated successfully');
   };
 
   uploadSelfie = async (req, res) => {
     const userId = req.headers['x-user-id'] || req.user?.id;
     const profile = await this.profileService.uploadSelfie(userId, req.files || {});
     return ApiResponse.success(res, profile, 'KYC documents uploaded successfully');
+  };
+
+  uploadPanCard = async (req, res) => {
+    const userId = req.headers['x-user-id'] || req.user?.id;
+    const profile = await this.profileService.uploadPanCard(userId, req.file, req.body);
+    return ApiResponse.success(res, profile, 'PAN card uploaded successfully');
   };
 
   submitForReview = async (req, res) => {

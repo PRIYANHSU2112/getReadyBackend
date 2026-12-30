@@ -31,6 +31,8 @@ limits_config:
   retention_period: 30d
   max_query_length: 721h
   max_query_parallelism: 16
+  reject_old_samples: false
+  creation_grace_period: 10m
 
 compactor:
   working_directory: /tmp/loki/compactor

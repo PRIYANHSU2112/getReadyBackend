@@ -79,6 +79,18 @@ export const bookingValidator = {
     preferredBeauticianCount: Joi.number().min(1).max(5).default(1),
   }),
 
+  // Customer checkout: no prices or items; booking-service reads them from the server cart.
+  checkout: Joi.object({
+    idempotencyKey: Joi.string().trim().min(8).max(100).required(),
+    scheduledDate: Joi.string().pattern(/^\d{4}-\d{2}-\d{2}$/).required(),
+    scheduledStartTime: Joi.date().iso().required(),
+    slotId: Joi.string().hex().length(24).optional().allow(null),
+    holdToken: Joi.string().max(200).optional().allow(null),
+    addressId: Joi.string().hex().length(24).required(),
+    paymentMethod: Joi.string().valid('online', 'cod').required(),
+    specialInstructions: Joi.string().max(500).optional().allow(null, ''),
+  }),
+
   createBooking: Joi.object({
     idempotencyKey: Joi.string().optional().allow(null, ''),
     schedulingMode: Joi.string().valid('INSTANT', 'SCHEDULED').default('SCHEDULED'),
@@ -145,8 +157,38 @@ export const bookingValidator = {
     otp: Joi.string().length(4).required(),
   }),
 
+  // Mid-visit extra services: catalog service ids only; prices come from catalog-service.
+  proposeAddOns: Joi.object({
+    serviceIds: Joi.array().items(Joi.string().trim().max(64)).min(1).max(5).unique().required(),
+  }),
+
+  respondToAddOn: Joi.object({
+    action: Joi.string().valid('APPROVE', 'DECLINE').required(),
+  }),
+
   completeItem: Joi.object({
     notes: Joi.string().trim().optional().allow(null, ''),
+  }),
+
+  // Beautician responds to an assignment. A decline must say why.
+  respondToAssignment: Joi.object({
+    action: Joi.string().valid('ACCEPT', 'REJECT', 'accept', 'reject').required(),
+    reason: Joi.string().trim().max(500).when('action', {
+      is: Joi.string().valid('REJECT', 'reject'),
+      then: Joi.required(),
+      otherwise: Joi.optional().allow(null, ''),
+    }),
+    // Admins acting on a multi-beautician booking must name the assignment.
+    beauticianId: Joi.string().trim().optional().allow(null, ''),
+  }),
+
+  resendOtp: Joi.object({
+    type: Joi.string().valid('START', 'END', 'start', 'end').default('START'),
+  }),
+
+  assignmentProgress: Joi.object({
+    status: Joi.string().valid('EN_ROUTE', 'REACHED', 'en_route', 'reached').required(),
+    beauticianId: Joi.string().trim().optional().allow(null, ''),
   }),
 
   cancelBooking: Joi.object({
@@ -165,6 +207,10 @@ export const bookingValidator = {
   }),
 
   updateSettings: Joi.object({
+    workingHoursStart: Joi.string().pattern(/^([01]\d|2[0-3]):[0-5]\d$/).optional(),
+    workingHoursEnd: Joi.string().pattern(/^([01]\d|2[0-3]):[0-5]\d$/).optional(),
+    slotIntervalMinutes: Joi.number().integer().min(15).max(240).optional(),
+    minLeadTimeMinutes: Joi.number().integer().min(0).max(10080).optional(),
     multipleBeauticianEnabled: Joi.boolean().optional(),
     maxBeauticiansPerBooking: Joi.number().min(1).max(10).optional(),
     serviceUpgradeEnabled: Joi.boolean().optional(),
@@ -179,7 +225,13 @@ export const bookingValidator = {
     couponEnabled: Joi.boolean().optional(),
     cashbackEnabled: Joi.boolean().optional(),
     pointsEnabled: Joi.boolean().optional(),
+    serviceablePincodes: Joi.array().items(Joi.string().trim().pattern(/^\d{6}$/)).optional(),
   }),
+
+  addServiceablePincodes: Joi.object({
+    pincode: Joi.string().trim().pattern(/^\d{6}$/).optional(),
+    pincodes: Joi.array().items(Joi.string().trim().pattern(/^\d{6}$/)).min(1).optional(),
+  }).or('pincode', 'pincodes'),
 
   calendarQuery: Joi.object({
     view: Joi.string().valid('month', 'week', 'day', 'agenda').optional(),

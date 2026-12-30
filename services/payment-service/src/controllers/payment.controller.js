@@ -1,4 +1,10 @@
-import { ApiResponse, HttpStatus } from '@getready/errors';
+import { ApiResponse, HttpStatus, UnauthorizedError } from '@getready/errors';
+
+function requireUserId(req) {
+  const userId = req.user?.id || req.user?._id;
+  if (!userId) throw new UnauthorizedError('Authentication required');
+  return userId;
+}
 
 export class PaymentController {
   constructor(paymentService) {
@@ -6,18 +12,27 @@ export class PaymentController {
   }
 
   createOrder = async (req, res) => {
-    const userId = req.user.id || req.user._id;
+    const userId = requireUserId(req);
+    const { bookingId, subscriptionId, amount, currency, idempotencyKey, metadata } = req.body;
     const result = await this.paymentService.createOrder({
-      ...req.body,
+      bookingId,
+      subscriptionId,
+      amount,
+      currency,
+      idempotencyKey,
+      metadata,
       userId,
     });
     return ApiResponse.success(res, result, 'Payment order created successfully', HttpStatus.CREATED);
   };
 
   verifyPayment = async (req, res) => {
-    const userId = req.user.id || req.user._id;
+    const userId = requireUserId(req);
+    const { orderId, paymentId, signature } = req.body;
     const payment = await this.paymentService.verifyPayment({
-      ...req.body,
+      orderId,
+      paymentId,
+      signature,
       userId,
     });
     return ApiResponse.success(res, payment, 'Payment verified successfully');
@@ -25,7 +40,7 @@ export class PaymentController {
 
   handleWebhook = async (req, res) => {
     const signature = req.headers['x-razorpay-signature'];
-    const result = await this.paymentService.processWebhook(req.body, signature);
+    const result = await this.paymentService.processWebhook(req.body, signature, req.rawBody);
     return res.status(HttpStatus.OK).json(result);
   };
 
@@ -35,9 +50,19 @@ export class PaymentController {
     return ApiResponse.success(res, result, 'Payment refunded successfully');
   };
 
+  bookingRefund = async (req, res) => {
+    const { bookingId, amount, reason } = req.body;
+    const result = await this.paymentService.refundForBooking(bookingId, { amount, reason });
+    return ApiResponse.success(res, result, 'Booking payment refunded');
+  };
+
   getPayment = async (req, res) => {
     const { id } = req.params;
-    const payment = await this.paymentService.getPaymentById(id);
+    const role = String(req.user?.role || '').toLowerCase();
+    const payment = await this.paymentService.getPaymentById(id, {
+      userId: req.user?.id || req.user?._id,
+      isAdmin: role === 'admin' || role === 'super_admin',
+    });
     return ApiResponse.success(res, payment, 'Payment retrieved successfully');
   };
 

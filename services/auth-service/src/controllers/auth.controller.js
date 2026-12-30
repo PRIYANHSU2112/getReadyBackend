@@ -24,6 +24,33 @@ export class AuthController {
     }
   };
 
+  adminSendOtp = async (req, res, next) => {
+    try {
+      const result = await this.authService.adminSendOtp(req.body);
+      return ApiResponse.success(res, result, result.message, HttpStatus.OK);
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  adminResendOtp = async (req, res, next) => {
+    try {
+      const result = await this.authService.adminResendOtp(req.body);
+      return ApiResponse.success(res, result, result.message, HttpStatus.OK);
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  adminVerifyOtp = async (req, res, next) => {
+    try {
+      const result = await this.authService.adminVerifyOtp(req.body, this.#getRequestInfo(req));
+      return ApiResponse.success(res, result, 'OTP verified successfully', HttpStatus.OK);
+    } catch (err) {
+      next(err);
+    }
+  };
+
   adminForgotPassword = async (req, res, next) => {
     try {
       const result = await this.authService.adminForgotPassword(req.body);
@@ -102,6 +129,19 @@ export class AuthController {
       }
       const user = await this.authService.getMe(userId);
       return ApiResponse.success(res, user, 'Profile fetched successfully', HttpStatus.OK);
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  internalRevokeUserTokens = async (req, res, next) => {
+    try {
+      const userId = req.body?.userId;
+      if (!userId) {
+        return ApiResponse.error(res, 'userId is required', HttpStatus.BAD_REQUEST);
+      }
+      await this.authService.revokeAllTokensForUser(userId);
+      return ApiResponse.success(res, { revoked: true }, 'All user sessions revoked', HttpStatus.OK);
     } catch (err) {
       next(err);
     }

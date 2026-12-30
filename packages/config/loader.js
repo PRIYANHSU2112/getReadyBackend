@@ -145,7 +145,9 @@ function resolveServiceUrl(rawUrl) {
     '3008': 'wallet-service:3008',
     '3009': 'notification-service:3009',
     '3010': 'content-service:3010',
-    '3011': 'worker-service:3011',
+    '3011': 'membership-service:3011',
+    '3012': 'search-service:3012',
+    '3013': 'worker-service:3013',
   };
 
   let resolved = rawUrl;
@@ -171,8 +173,10 @@ export function loadServiceConfig(serviceName = 'service', defaults = {}) {
     process.env.APP_URL ||
     (isProduction
       ? serviceName === 'api-gateway'
-        ? 'https://api.priyashu.in'
-        : `https://${serviceName}.priyashu.in`
+        // ? 'https://api.ready.deepent.in'
+        // : `https://${serviceName}.ready.deepent.in`
+        ? 'https://api.getready.medimarg.in'
+        : `https://${serviceName}.getready.medimarg.in`
       : `http://localhost:${port}`);
 
   // Database URI: STRICTLY process.env.DATABASE_URI only
@@ -204,28 +208,37 @@ export function loadServiceConfig(serviceName = 'service', defaults = {}) {
   // CORS Allowed Origins
   const rawCors = process.env.CORS_ORIGINS || process.env.ALLOWED_ORIGINS;
   const defaultProductionOrigins = [
-    'https://admin.ready.deepent.in',
-    'https://api.priyashu.in',
-    'https://admin.getready.example.com',
+    // 'https://admin.ready.deepent.in',
+    // 'https://api.ready.deepent.in',
+    // 'https://api.priyashu.in',
+    'https://getready.medimarg.in',
+    'https://admin.getready.medimarg.in',
+    'https://api.getready.medimarg.in',
     'https://www.getready.example.com',
     'https://getready-admin.vercel.app',
     'http://localhost:3000',
     'http://localhost:5173',
+    'http://localhost:5174',
     'http://localhost:5000',
   ];
   const defaultDevelopmentOrigins = [
-    'https://admin.ready.deepent.in',
-    'https://api.priyashu.in',
+    // 'https://admin.ready.deepent.in',
+    // 'https://api.ready.deepent.in',
+    // 'https://api.priyashu.in',
+    'https://getready.medimarg.in',
+    'https://admin.getready.medimarg.in',
+    'https://api.getready.medimarg.in',
     'http://localhost:3000',
     'http://localhost:5173',
+    'http://localhost:5174',
     'http://localhost:5000',
   ];
 
   const parsedOrigins = rawCors
     ? rawCors
-        .split(',')
-        .map((s) => s.trim().replace(/\/+$/, ''))
-        .filter(Boolean)
+      .split(',')
+      .map((s) => s.trim().replace(/\/+$/, ''))
+      .filter(Boolean)
     : isProduction
       ? defaultProductionOrigins
       : defaultDevelopmentOrigins;
@@ -234,8 +247,12 @@ export function loadServiceConfig(serviceName = 'service', defaults = {}) {
   const corsOrigins = Array.from(
     new Set([
       ...parsedOrigins,
-      'https://admin.ready.deepent.in',
-      'https://api.priyashu.in',
+      // 'https://admin.ready.deepent.in',
+      // 'https://api.ready.deepent.in',
+      // 'https://api.priyashu.in',
+      'https://getready.medimarg.in',
+      'https://admin.getready.medimarg.in',
+      'https://api.getready.medimarg.in',
     ]),
   );
 

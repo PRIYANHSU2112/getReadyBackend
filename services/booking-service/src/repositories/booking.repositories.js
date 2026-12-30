@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import {
   SlotModel,
   BookingModel,
@@ -87,7 +88,12 @@ export class BookingRepository {
   }
 
   async findById(id) {
-    return BookingModel.findById(id).populate('slotId');
+    if (!id) return null;
+    if (mongoose.Types.ObjectId.isValid(id)) {
+      const byId = await BookingModel.findById(id).populate('slotId');
+      if (byId) return byId;
+    }
+    return BookingModel.findOne({ bookingNumber: String(id) }).populate('slotId');
   }
 
   async findByBookingNumber(bookingNumber) {
@@ -162,13 +168,44 @@ export class BookingRepository {
     return { items, total };
   }
 
-  async findBeauticianAssignments(beauticianId, { skip = 0, limit = 10 } = {}) {
+  async findBeauticianAssignments(beauticianId, { skip = 0, limit = 10, status, sort } = {}) {
+    // A rejected assignment stays in the array for audit, but it is no longer this beautician's job.
     const filter = {
-      'beauticianAssignments.beauticianId': beauticianId,
+      beauticianAssignments: { $elemMatch: { beauticianId: String(beauticianId), assignmentStatus: { $ne: 'REJECTED' } } },
     };
+    const normalizedStatus = String(status || '').toUpperCase();
+    if (normalizedStatus === 'UPCOMING') {
+      filter.status = {
+        $in: [
+          'ASSIGNED',
+          'PARTIALLY_ASSIGNED',
+          'CONFIRMED',
+          'ARRIVING',
+          'STARTED',
+          'IN_PROGRESS',
+          'SERVICES_COMPLETED',
+          'COMPLETION_PENDING',
+        ],
+      };
+    } else if (normalizedStatus === 'COMPLETED') {
+      filter.status = 'COMPLETED';
+    } else if (normalizedStatus === 'CANCELLED' || normalizedStatus === 'CANCELED') {
+      filter.status = 'CANCELLED';
+    }
+
+    const normalizedSort = String(sort || '').toUpperCase();
+    const sortSpec =
+      normalizedSort === 'EARLIEST_SLOT'
+        ? { scheduledStartTime: 1, scheduledDate: 1, createdAt: 1 }
+        : normalizedSort === 'CUSTOMER'
+          ? { 'addressSnapshot.recipientName': 1, createdAt: -1 }
+          : normalizedSort === 'DATE'
+            ? { scheduledStartTime: -1, scheduledDate: -1, createdAt: -1 }
+            : { scheduledDate: -1, createdAt: -1 };
+
     const [items, total] = await Promise.all([
       BookingModel.find(filter)
-        .sort({ scheduledDate: -1, createdAt: -1 })
+        .sort(sortSpec)
         .skip(skip)
         .limit(limit)
         .lean()

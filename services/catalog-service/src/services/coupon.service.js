@@ -16,7 +16,7 @@ export class CouponService {
       filter.status = query.status.toUpperCase();
     }
     if (query.search && query.search.trim()) {
-      filter.code = new RegExp(query.search.trim(), 'i');
+      filter.code = new RegExp(query.search.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
     }
 
     const { items, total } = await this.couponRepo.findAndCount(filter, { skip, limit });

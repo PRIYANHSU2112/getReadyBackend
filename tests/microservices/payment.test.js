@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, jest } from '@jest/globals';
+import crypto from 'crypto';
 import { PaymentService } from '../../services/payment-service/src/services/payment.service.js';
 import { PaymentStatus } from '../../services/payment-service/src/models/payment.model.js';
 
@@ -50,15 +51,23 @@ describe('Payment Service Test Suite', () => {
       status: PaymentStatus.PENDING,
       paymentMethod: 'RAZORPAY',
       currency: 'INR',
+      razorpayOrderId: 'order_test_123',
       save: jest.fn().mockResolvedValue(true),
     };
 
     paymentRepo.findByRazorpayOrderId.mockResolvedValue(mockPayment);
+    paymentRepo.claimPendingAsSuccess = jest.fn().mockResolvedValue({ ...mockPayment, status: PaymentStatus.SUCCESS });
+
+    // A real HMAC signature is required (an empty signature used to be accepted — see S4).
+    const signature = crypto
+      .createHmac('sha256', paymentService.razorpayConfig.keySecret)
+      .update('order_test_123|pay_test_123')
+      .digest('hex');
 
     const verified = await paymentService.verifyPayment({
       orderId: 'order_test_123',
       paymentId: 'pay_test_123',
-      signature: '',
+      signature,
       userId: '65fc8e129182a1048b111002',
     });
 

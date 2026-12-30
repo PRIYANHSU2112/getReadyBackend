@@ -15,7 +15,7 @@ export class CmsService {
       filter.status = query.status.toUpperCase();
     }
     if (query.search && query.search.trim()) {
-      const regex = new RegExp(query.search.trim(), 'i');
+      const regex = new RegExp(query.search.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
       filter.$or = [{ title: regex }, { slug: regex }];
     }
 

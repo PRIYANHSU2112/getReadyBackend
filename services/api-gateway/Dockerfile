@@ -5,7 +5,8 @@ COPY package*.json ./
 COPY packages/ ./packages/
 COPY services/api-gateway/ ./services/api-gateway/
 
-RUN npm install --omit=dev
+ENV NPM_CONFIG_FETCH_RETRIES=5 NPM_CONFIG_FETCH_RETRY_MINTIMEOUT=20000 NPM_CONFIG_FETCH_RETRY_MAXTIMEOUT=120000 NPM_CONFIG_FETCH_TIMEOUT=600000
+RUN npm install --omit=dev --no-audit --no-fund
 
 FROM base AS production
 WORKDIR /app/services/api-gateway

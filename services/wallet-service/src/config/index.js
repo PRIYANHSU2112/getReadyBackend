@@ -11,7 +11,7 @@ export const config = loadServiceConfig('wallet-service', {
   redisUrl: process.env.REDIS_URL || 'redis://localhost:6379',
   payout: {
     minWithdrawalAmount: parseInt(process.env.MIN_WITHDRAWAL_AMOUNT || '100', 10),
-    defaultCommissionPercentage: parseInt(process.env.DEFAULT_COMMISSION_PERCENTAGE || '20', 10),
+    defaultCommissionPercentage: parseInt(process.env.DEFAULT_COMMISSION_PERCENTAGE || '10', 10),
   },
   razorpay: {
     keyId: process.env.RAZORPAY_KEY_ID || 'rzp_test_mock_key',

@@ -25,7 +25,13 @@ export function createApp(publisher = null) {
 
   app.use(helmet());
   app.use(cors({ origin: true, credentials: true }));
-  app.use(express.json({ limit: '10mb' }));
+  // Keep the exact request bytes: Razorpay webhook signatures are computed over the raw body.
+  app.use(express.json({
+    limit: '10mb',
+    verify: (req, _res, buf) => {
+      req.rawBody = buf.toString('utf8');
+    },
+  }));
   app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
   app.use(correlationMiddleware);
@@ -84,15 +90,16 @@ export function createApp(publisher = null) {
   const walletController = new WalletController(walletService);
   const beauticianWalletController = new BeauticianWalletController(beauticianWalletService, payoutRepository);
 
+  // Mount Beautician Wallet routes first: the generic customer router owns
+  // /:id, which would otherwise capture /api/v1/wallet/beautician/*.
+  const beauticianWalletRoutes = createBeauticianWalletRoutes(beauticianWalletController);
+  app.use('/api/v1/beautician/wallet', beauticianWalletRoutes);
+  app.use('/api/v1/wallet/beautician', beauticianWalletRoutes);
+
   // Mount Customer Wallet routes
   const walletRoutes = createWalletRoutes(walletController);
   app.use('/api/v1/wallet', walletRoutes);
   app.use('/api/v1/wallets', walletRoutes);
-
-  // Mount Beautician Wallet routes
-  const beauticianWalletRoutes = createBeauticianWalletRoutes(beauticianWalletController);
-  app.use('/api/v1/beautician/wallet', beauticianWalletRoutes);
-  app.use('/api/v1/wallet/beautician', beauticianWalletRoutes);
 
   // Mount Admin Payouts & Commission Config
   const adminPayoutRoutes = express.Router();

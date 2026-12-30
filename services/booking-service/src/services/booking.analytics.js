@@ -379,23 +379,55 @@ export class BookingAnalyticsService {
       available: 0,
       onLeave: 0,
     };
+    const busyFromQueue =
+      (queueMap.get(BOOKING_STATUS.STARTED) || 0) +
+      (queueMap.get(BOOKING_STATUS.IN_PROGRESS) || 0);
+
     try {
-      const beauticianCol = BookingModel.db.collection('beautician_profiles');
-      const [total, online, onLeave] = await Promise.all([
-        beauticianCol.countDocuments({}),
-        beauticianCol.countDocuments({ isOnline: true }),
-        beauticianCol.countDocuments({ isOnline: false }),
-      ]);
-      const busyCount = (queueMap.get(BOOKING_STATUS.STARTED) || 0) + (queueMap.get(BOOKING_STATUS.IN_PROGRESS) || 0);
-      beauticianCounts = {
-        totalRegistered: total,
-        online: online,
-        busy: busyCount,
-        available: Math.max(0, online - busyCount),
-        onLeave: onLeave,
-      };
+      const beauticianUrl = process.env.BEAUTICIAN_SERVICE_URL || 'http://localhost:3003';
+      const resp = await fetch(`${beauticianUrl}/beautician-profiles/admin/stats`, {
+        headers: { 'x-user-id': 'SYSTEM', 'x-user-role': 'admin' },
+        signal: AbortSignal.timeout(2500),
+      });
+      if (resp.ok) {
+        const json = await resp.json();
+        const stats = json?.data ?? json;
+        const online = Number(stats?.activeOnline ?? stats?.online ?? 0);
+        const busyCount = Math.max(Number(stats?.busy ?? 0), busyFromQueue);
+        beauticianCounts = {
+          totalRegistered: Number(stats?.totalRegistered ?? 0),
+          online,
+          busy: busyCount,
+          available: Math.max(0, online - busyCount),
+          onLeave: Number(stats?.onLeave ?? 0),
+        };
+      } else {
+        throw new Error(`beautician-service status ${resp.status}`);
+      }
     } catch {
-      // fallback to zeros if collection not accessible
+      try {
+        const beauticianCol = BookingModel.db.collection('beauticianprofiles');
+        const [total, online, onLeave] = await Promise.all([
+          beauticianCol.countDocuments({ deletedAt: null }),
+          beauticianCol.countDocuments({
+            $or: [
+              { operationalStatus: { $in: ['ONLINE', 'AVAILABLE', 'BUSY'] } },
+              { isOnline: true },
+            ],
+            deletedAt: null,
+          }),
+          beauticianCol.countDocuments({ operationalStatus: 'ON_LEAVE', deletedAt: null }),
+        ]);
+        beauticianCounts = {
+          totalRegistered: total,
+          online,
+          busy: busyFromQueue,
+          available: Math.max(0, online - busyFromQueue),
+          onLeave,
+        };
+      } catch {
+        // fallback to zeros if collection not accessible
+      }
     }
 
     return {

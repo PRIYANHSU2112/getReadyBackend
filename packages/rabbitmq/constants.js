@@ -64,6 +64,11 @@ export const EVENT_TYPES = Object.freeze({
   BEAUTICIAN_ASSIGNMENT_REQUESTED: 'BeauticianAssignmentRequested',
   BEAUTICIAN_ASSIGNED: 'BeauticianAssigned',
   BEAUTICIAN_ASSIGNMENT_FAILED: 'BeauticianAssignmentFailed',
+  BEAUTICIAN_ASSIGNMENT_ACCEPTED: 'BeauticianAssignmentAccepted',
+  BEAUTICIAN_ASSIGNMENT_REJECTED: 'BeauticianAssignmentRejected',
+  BEAUTICIAN_EN_ROUTE: 'BeauticianEnRoute',
+  BEAUTICIAN_REACHED: 'BeauticianReached',
+  BOOKING_OTP_RESENT: 'BookingOtpResent',
 
   // Cart
   CART_CREATED: 'CartCreated',

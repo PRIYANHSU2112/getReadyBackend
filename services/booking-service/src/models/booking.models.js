@@ -20,6 +20,23 @@ export const BOOKING_STATUS = Object.freeze({
   FAILED: 'FAILED',
 });
 
+/**
+ * Lifecycle of one beautician's assignment within a booking.
+ * ASSIGNED → ACCEPTED → EN_ROUTE → REACHED → STARTED → COMPLETED,
+ * with REJECTED and REASSIGNED as exits.
+ */
+export const ASSIGNMENT_STATUS = Object.freeze({
+  ASSIGNED: 'ASSIGNED',
+  ACCEPTED: 'ACCEPTED',
+  REJECTED: 'REJECTED',
+  EN_ROUTE: 'EN_ROUTE',
+  REACHED: 'REACHED',
+  ARRIVED: 'ARRIVED',
+  STARTED: 'STARTED',
+  COMPLETED: 'COMPLETED',
+  REASSIGNED: 'REASSIGNED',
+});
+
 export const ITEM_STATUS = Object.freeze({
   PENDING: 'PENDING',
   ASSIGNED: 'ASSIGNED',
@@ -92,8 +109,23 @@ const bookingItemSchema = new mongoose.Schema(
     customerProfileId: { type: String, required: true },
     participantName: { type: String, required: true },
     itemType: { type: String, enum: ['SERVICE', 'PACKAGE'], default: 'SERVICE' },
+    packageType: { type: String, enum: ['FIXED', 'CUSTOM'], default: null },
+    selectedServices: {
+      type: [
+        new mongoose.Schema(
+          {
+            serviceId: { type: String, required: true },
+            name: { type: String, default: null },
+            durationMin: { type: Number, default: null },
+          },
+          { _id: false },
+        ),
+      ],
+      default: [],
+    },
     serviceId: { type: String, required: true },
     serviceName: { type: String, required: true },
+    serviceThumbnail: { type: String, default: null },
     categoryId: { type: String, default: null },
     categoryName: { type: String, default: null },
     basePrice: { type: Number, required: true, min: 0 },
@@ -126,11 +158,12 @@ const beauticianAssignmentSchema = new mongoose.Schema(
   {
     beauticianId: { type: String, required: true },
     beauticianName: { type: String, required: true },
+    beauticianPhoto: { type: String, default: null },
     assignedItemIds: { type: [mongoose.Schema.Types.ObjectId], default: [] },
     assignmentStatus: {
       type: String,
-      enum: ['ASSIGNED', 'ARRIVED', 'STARTED', 'COMPLETED', 'REASSIGNED'],
-      default: 'ASSIGNED',
+      enum: Object.values(ASSIGNMENT_STATUS),
+      default: ASSIGNMENT_STATUS.ASSIGNED,
     },
     assignedBy: {
       type: String,
@@ -138,6 +171,11 @@ const beauticianAssignmentSchema = new mongoose.Schema(
       default: 'AUTO',
     },
     assignedAt: { type: Date, default: Date.now },
+    acceptedAt: { type: Date, default: null },
+    rejectedAt: { type: Date, default: null },
+    rejectionReason: { type: String, trim: true, default: null },
+    enRouteAt: { type: Date, default: null },
+    reachedAt: { type: Date, default: null },
     startedAt: { type: Date, default: null },
     completedAt: { type: Date, default: null },
   },
@@ -168,6 +206,7 @@ const pricingSnapshotSchema = new mongoose.Schema(
     walletDeduction: { type: Number, default: 0, min: 0 },
     pointsDeduction: { type: Number, default: 0, min: 0 },
     cashbackDeduction: { type: Number, default: 0, min: 0 },
+    addOnsTotal: { type: Number, default: 0, min: 0 },
     tax: { type: Number, default: 0, min: 0 },
     totalSavings: { type: Number, default: 0, min: 0 },
     payableAmount: { type: Number, required: true, min: 0 },
@@ -191,6 +230,39 @@ const cancellationSchema = new mongoose.Schema(
 );
 
 // 8. Status History Schema
+const addOnRequestSchema = new mongoose.Schema(
+  {
+    items: [
+      {
+        _id: false,
+        serviceId: { type: String, required: true },
+        serviceName: { type: String, required: true },
+        unitPrice: { type: Number, required: true, min: 0 },
+        durationMinutes: { type: Number, default: 30 },
+      },
+    ],
+    amount: { type: Number, required: true, min: 0 },
+    proposedBy: { type: String, enum: ['CUSTOMER', 'BEAUTICIAN'], required: true },
+    proposedById: { type: String, default: null },
+    status: { type: String, enum: ['PROPOSED', 'APPROVED', 'DECLINED'], default: 'PROPOSED' },
+    decidedAt: { type: Date, default: null },
+  },
+  { timestamps: true },
+);
+
+const additionalPaymentSchema = new mongoose.Schema(
+  {
+    // Still to pay for approved add-ons; paidAmount is what has been settled so far.
+    amount: { type: Number, default: 0, min: 0 },
+    paidAmount: { type: Number, default: 0, min: 0 },
+    status: { type: String, enum: ['NONE', 'PENDING', 'PAID'], default: 'NONE' },
+    method: { type: String, enum: ['ONLINE', 'WALLET', 'CASH', null], default: null },
+    reference: { type: String, default: null },
+    paidAt: { type: Date, default: null },
+  },
+  { _id: false },
+);
+
 const statusHistorySchema = new mongoose.Schema(
   {
     status: { type: String, required: true },
@@ -242,14 +314,22 @@ const bookingSchema = new mongoose.Schema(
     specialInstructions: { type: String, default: null },
 
     // Unified OTP Lifecycle
+    // The codes issued with the booking do not expire — the visit may be days away.
+    // A resend replaces the code and stamps *OtpExpiresAt, which is then enforced.
     startOtp: { type: String, required: true },
     startOtpVerified: { type: Boolean, default: false },
     startOtpVerifiedAt: { type: Date, default: null },
-    
+    startOtpSentAt: { type: Date, default: null },
+    startOtpExpiresAt: { type: Date, default: null },
+    startOtpResendCount: { type: Number, default: 0 },
+
     endOtp: { type: String, required: true },
     endOtpVerified: { type: Boolean, default: false },
     endOtpVerifiedAt: { type: Date, default: null },
-    
+    endOtpSentAt: { type: Date, default: null },
+    endOtpExpiresAt: { type: Date, default: null },
+    endOtpResendCount: { type: Number, default: 0 },
+
     otpAttempts: { type: Number, default: 0 },
 
     status: {
@@ -274,6 +354,27 @@ const bookingSchema = new mongoose.Schema(
 
     cancellation: { type: cancellationSchema, default: null },
     statusHistory: { type: [statusHistorySchema], default: [] },
+
+    // Customer tapped "I'm ready" (room/workspace prepared) before the visit.
+    customerReadyAt: { type: Date, default: null },
+    // Before/after service proof photos uploaded by the assigned beautician.
+    serviceProofPhotos: {
+      type: [
+        new mongoose.Schema(
+          {
+            kind: { type: String, enum: ['BEFORE', 'AFTER'], required: true },
+            url: { type: String, required: true },
+            publicId: { type: String, default: null },
+            uploadedBy: { type: String, required: true },
+            uploadedAt: { type: Date, default: Date.now },
+          },
+          { _id: true },
+        ),
+      ],
+      default: [],
+    },
+    addOnRequests: { type: [addOnRequestSchema], default: [] },
+    additionalPayment: { type: additionalPaymentSchema, default: () => ({}) },
   },
   { timestamps: true },
 );
@@ -293,6 +394,11 @@ bookingSchema.methods.toJSON = function toJSON() {
   // Mask OTP for non-owner or return appropriately
   return obj;
 };
+
+// Extra services added after the visit started. A beautician's proposal waits for the customer.
+export const ADD_ON_STATUS = Object.freeze({ PROPOSED: 'PROPOSED', APPROVED: 'APPROVED', DECLINED: 'DECLINED' });
+// Payment for approved add-ons; the End OTP stays locked while it is PENDING.
+export const ADDITIONAL_PAYMENT_STATUS = Object.freeze({ NONE: 'NONE', PENDING: 'PENDING', PAID: 'PAID' });
 
 // 10. Booking Outbox Model
 const bookingOutboxSchema = new mongoose.Schema(
@@ -329,6 +435,24 @@ const idempotencyRecordSchema = new mongoose.Schema(
   },
   { timestamps: true },
 );
+
+// Any booking write invalidates the home caches of the customer and every assigned beautician,
+// so the customer "upcoming" card and the beautician home list never lag a status change.
+async function invalidateHomeCaches(doc) {
+  if (!doc) return;
+  try {
+    const { bookingCache } = await import('../cache/booking.cache.js');
+    const jobs = [];
+    if (doc.userId) jobs.push(bookingCache.del(`home:user:${String(doc.userId)}:summary`));
+    const ids = new Set((doc.beauticianAssignments || []).map((a) => a?.beauticianId).filter(Boolean).map(String));
+    ids.forEach((id) => jobs.push(bookingCache.delByPattern(`home:beautician:${id}:upcoming:*`)));
+    await Promise.allSettled(jobs);
+  } catch {
+    // Cache invalidation is best-effort; short TTLs bound any staleness.
+  }
+}
+bookingSchema.post('save', (doc) => { invalidateHomeCaches(doc); });
+bookingSchema.post('findOneAndUpdate', (doc) => { invalidateHomeCaches(doc); });
 
 export const SlotModel = mongoose.models.Slot || mongoose.model('Slot', slotSchema);
 export const BookingModel = mongoose.models.Booking || mongoose.model('Booking', bookingSchema);

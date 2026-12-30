@@ -31,6 +31,7 @@ export const cartValidator = {
     couponCode: Joi.string().max(50).allow('', null).optional(),
     usePoints: Joi.boolean().optional(),
     useCashback: Joi.boolean().optional(),
+    useWallet: Joi.boolean().optional(),
     membershipOptIn: Joi.boolean().optional(),
   }),
 
@@ -41,6 +42,7 @@ export const cartValidator = {
         refId: objectId.required(),
         quantity: Joi.number().integer().min(1).max(10).default(1),
         forMemberId: objectId.allow(null, '').optional(),
+        selectedServiceIds: Joi.array().items(objectId).optional(),
       }),
     ).required(),
   }),

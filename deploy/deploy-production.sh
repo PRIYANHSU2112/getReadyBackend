@@ -245,6 +245,7 @@ SERVICES=(
   "notification-service"
   "content-service"
   "worker-service"
+  "membership-service"
 )
 
 IMAGE_VALIDATION_FAILED=0
@@ -401,6 +402,7 @@ ALL_CONTAINERS=(
   "getready-notification-service"
   "getready-content-service"
   "getready-worker-service"
+  "getready-membership-service"
 )
 
 MAX_HEALTH_WAIT=60
@@ -505,6 +507,7 @@ printf "%-20s %s\n" "wallet-service" "HEALTHY"
 printf "%-20s %s\n" "notification-service" "HEALTHY"
 printf "%-20s %s\n" "content-service" "HEALTHY"
 printf "%-20s %s\n" "worker-service" "HEALTHY"
+printf "%-20s %s\n" "membership-service" "HEALTHY"
 echo ""
 printf "%-20s %s\n" "Redis" "HEALTHY"
 printf "%-20s %s\n" "RabbitMQ" "HEALTHY"

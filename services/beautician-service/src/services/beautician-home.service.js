@@ -45,63 +45,127 @@ export class BeauticianHomeService {
     let todayBookingsCount = 0;
     let completedBookingsToday = 0;
     let pendingBookingsToday = 0;
+    let completedBookingsTotal = 0;
     let todayEarnings = 0;
     let monthlyEarnings = 0;
+    let reviewRatingAvg = 0;
+    let reviewRatingCount = 0;
+
+    const profile = await profilePromise;
+    const idCandidates = [bid];
+    if (profile?._id) idCandidates.push(String(profile._id));
+    const assignmentOr = [
+      { 'beauticianAssignments.beauticianId': { $in: idCandidates } },
+      { 'items.assignedBeauticianId': { $in: idCandidates } },
+    ];
 
     try {
       const db = mongoose.connection.db;
       if (db) {
+        const startOfMonth = new Date(startOfToday.getFullYear(), startOfToday.getMonth(), 1);
         const bookingsColl = db.collection('bookings');
-        const [todayDocs, completedDocs] = await Promise.all([
+        const [todayDocs, completedDocs, totalCompletedCount] = await Promise.all([
           bookingsColl
             .find({
-              $or: [{ 'beauticianAssignments.beauticianId': bid }, { 'items.assignedBeauticianId': bid }],
+              $or: assignmentOr,
               scheduledDate: todayStr,
+              status: { $ne: 'CANCELLED' },
             })
             .toArray(),
 
           bookingsColl
             .find({
-              $or: [{ 'beauticianAssignments.beauticianId': bid }, { 'items.assignedBeauticianId': bid }],
+              $or: assignmentOr,
               scheduledDate: todayStr,
               status: 'COMPLETED',
             })
             .toArray(),
+
+          bookingsColl.countDocuments({
+            $or: assignmentOr,
+            status: 'COMPLETED',
+          }),
         ]);
 
         todayBookingsCount = todayDocs.length;
         completedBookingsToday = completedDocs.length;
         pendingBookingsToday = Math.max(0, todayBookingsCount - completedBookingsToday);
+        completedBookingsTotal = totalCompletedCount;
 
-        // Wallet transactions for today earnings
-        const walletTxColl = db.collection('wallet_transactions');
-        const todayTxDocs = await walletTxColl
-          .find({
-            userId: bid,
-            category: 'SERVICE_EARNING',
-            createdAt: { $gte: startOfToday },
-          })
-          .toArray();
+        // Wallet transactions use Mongoose's default pluralized collection 'wallettransactions'.
+        const walletTxColl = db.collection('wallettransactions');
+        const [todayTxDocs, monthTxDocs] = await Promise.all([
+          walletTxColl
+            .find({
+              userId: bid,
+              category: 'SERVICE_EARNING',
+              createdAt: { $gte: startOfToday },
+            })
+            .toArray(),
+          walletTxColl
+            .find({
+              userId: bid,
+              category: 'SERVICE_EARNING',
+              createdAt: { $gte: startOfMonth },
+            })
+            .toArray(),
+        ]);
 
-        todayEarnings = todayTxDocs.reduce((acc, tx) => acc + (tx.amount || 0), 0);
+        todayEarnings = todayTxDocs.reduce((acc, tx) => acc + Math.abs(tx.amount || 0), 0);
+        const txMonthlyEarnings = monthTxDocs.reduce((acc, tx) => acc + Math.abs(tx.amount || 0), 0);
 
-        // Current wallet balance / monthly earnings
+        // Read the BEAUTICIAN wallet specifically (not a customer wallet sharing the same userId).
         const walletsColl = db.collection('wallets');
-        const walletDoc = await walletsColl.findOne({ userId: bid });
-        if (walletDoc) {
-          monthlyEarnings = walletDoc.currentMonthEarnings || 0;
+        const walletDoc = await walletsColl.findOne({ userId: bid, walletType: 'BEAUTICIAN' });
+        monthlyEarnings = walletDoc?.currentMonthEarnings || txMonthlyEarnings || 0;
+
+        // Aggregate real reviews for this beautician from content-service's reviews collection.
+        const reviewIdCandidates = [
+          ...idCandidates,
+          ...idCandidates.filter((v) => mongoose.isValidObjectId(v)).map((v) => new mongoose.Types.ObjectId(v)),
+        ];
+        const reviewsColl = db.collection('reviews');
+        const [revAgg] = await reviewsColl
+          .aggregate([
+            {
+              $match: {
+                beauticianId: { $in: reviewIdCandidates },
+                status: { $in: ['APPROVED', 'ACTIVE'] },
+              },
+            },
+            {
+              $group: {
+                _id: null,
+                avg: { $avg: '$rating' },
+                count: { $sum: 1 },
+              },
+            },
+          ])
+          .toArray();
+        if (revAgg && revAgg.count > 0) {
+          reviewRatingAvg = Number(revAgg.avg.toFixed(1));
+          reviewRatingCount = revAgg.count;
         }
       }
     } catch (err) {
       logger.warn({ err: err.message, bid }, 'Notice: Cross-collection aggregation fallback in BeauticianHomeService');
     }
 
-    const profile = await profilePromise;
-
-    const rating = profile?.ratingAvg || 4.8;
-    const ratingCount = profile?.ratingCount || 0;
+    const profileRatingCount = profile?.ratingCount || 0;
+    const ratingCount = reviewRatingCount > 0 ? reviewRatingCount : profileRatingCount;
+    const rating =
+      reviewRatingCount > 0
+        ? reviewRatingAvg
+        : profileRatingCount > 0
+          ? profile.ratingAvg || 0
+          : 0;
     const isOnline = profile?.operationalStatus === 'ONLINE';
     const finalMonthlyEarnings = monthlyEarnings || profile?.monthlyEarnings || 0;
+    const finalCompletedTotal = Math.max(completedBookingsTotal, profile?.completedBookingsCount || 0);
+    const performanceScore =
+      ratingCount > 0
+        ? Math.round((rating / 5) * 70 + Math.min(finalCompletedTotal / 200, 1) * 30)
+        : null;
 
     const summary = {
       todayEarnings,
@@ -109,8 +173,10 @@ export class BeauticianHomeService {
       todayBookingsCount,
       completedBookingsToday,
       pendingBookingsToday,
+      completedBookingsTotal: finalCompletedTotal,
       rating,
       ratingCount,
+      performanceScore,
       dutyStatus: isOnline ? 'online' : 'offline',
       attendanceStatus: isOnline ? 'PRESENT' : 'OFFLINE',
       meta: {
@@ -162,10 +228,10 @@ export class BeauticianHomeService {
           deletedAt: null,
         };
 
-        if (eligibleIds.length > 0) {
-          const objectIds = eligibleIds.filter((id) => mongoose.isValidObjectId(id)).map((id) => new mongoose.Types.ObjectId(id));
-          query.$or = [{ _id: { $in: objectIds } }, { createdByBeauticianId: bid }];
-        }
+        // Only this beautician's own services plus the ones admin made them eligible for —
+        // never the whole catalog (previously an empty eligibility list returned everything).
+        const objectIds = eligibleIds.filter((id) => mongoose.isValidObjectId(id)).map((id) => new mongoose.Types.ObjectId(id));
+        query.$or = [{ createdByBeauticianId: bid }, ...(objectIds.length ? [{ _id: { $in: objectIds } }] : [])];
 
         const rawServices = await servicesColl
           .find(query)
@@ -184,7 +250,7 @@ export class BeauticianHomeService {
               ? `${Math.round(((s.price - s.discountedPrice) / s.price) * 100)}% OFF`
               : null,
           duration: `${s.durationMinMinutes || 30}-${s.durationMaxMinutes || 45} mins`,
-          rating: s.ratingAvg || 4.8,
+          rating: (s.ratingCount || 0) > 0 ? (s.ratingAvg ?? 0) : 0,
           ratingCount: s.ratingCount || 0,
           thumbnail: s.thumbnail?.url || s.images?.[0]?.url || null,
           categoryName: s.categoryName || null,
@@ -203,8 +269,8 @@ export class BeauticianHomeService {
       },
     };
 
-    // 4. Cache for 300 seconds (5 minutes)
-    await beauticianCache.set(cacheKey, result, 300);
+    // 4. Short cache so approvals / on-off toggles show up on the home screen quickly.
+    await beauticianCache.set(cacheKey, result, 60);
     return result;
   }
 

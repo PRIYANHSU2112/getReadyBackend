@@ -69,7 +69,10 @@ export class MemberController {
   };
 
   create = async (req, res) => {
-    const userId = req.headers['x-user-id'] || req.user?.id;
+    const role = String(req.headers['x-user-role'] || req.user?.role || '').toLowerCase();
+    const isAdmin = ['admin', 'super_admin', 'superadmin'].includes(role);
+    // Admins add members on behalf of a customer, so the owner comes from the body
+    const userId = (isAdmin && (req.body.accountOwnerId || req.body.userId)) || req.headers['x-user-id'] || req.user?.id;
     const member = await this.memberService.create(userId, req.body);
     return ApiResponse.created(res, member, 'Member created successfully');
   };

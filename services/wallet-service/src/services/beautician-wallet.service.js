@@ -238,7 +238,7 @@ export class BeauticianWalletService {
         title: payoutType === PayoutDestinationType.UPI ? `Withdrawal via UPI (${upiId})` : `Withdrawal to ${bankName || 'Bank'}`,
         type: WalletTransactionType.DEBIT,
         category: WalletTransactionCategory.WITHDRAWAL,
-        amount: -parsedAmount,
+        amount: parsedAmount,
         balanceAfter: updatedWallet.balance,
         status: WalletTransactionStatus.PENDING,
         referenceId: payoutNumber,
@@ -257,7 +257,7 @@ export class BeauticianWalletService {
       await session.commitTransaction();
 
       // Invalidate cache immediately
-      await walletCache.invalidateBeautician(uid);
+      await walletCache.invalidateBeautician(uid).catch(() => {});
 
       if (this.publisher) {
         await this.publisher
@@ -366,7 +366,7 @@ export class BeauticianWalletService {
       await session.commitTransaction();
 
       // Invalidate cache immediately
-      await walletCache.invalidateBeautician(uid);
+      await walletCache.invalidateBeautician(uid).catch(() => {});
 
       logger.info(
         { beauticianId: uid, bookingId, payoutAmount, balanceAfter: wallet.balance },
@@ -488,7 +488,7 @@ export class BeauticianWalletService {
       await session.commitTransaction();
 
       // Invalidate cache immediately
-      await walletCache.invalidateBeautician(uid);
+      await walletCache.invalidateBeautician(uid).catch(() => {});
 
       return payout;
     } catch (err) {
@@ -518,8 +518,12 @@ export class BeauticianWalletService {
     return {
       id: tx._id?.toString() || tx.id,
       title: tx.title || (isDebit ? 'Withdrawal' : 'Service Earning'),
-      dateTime: `${formattedDate} · ${formattedTime}`,
+      dateTime: `${formattedDate}, ${formattedTime}`,
       referenceId: tx.referenceId || `TX-${tx._id?.toString().slice(-6).toUpperCase()}`,
+      upiTransactionId: tx.metadata?.upiTransactionId || tx.metadata?.utr || tx.razorpayPaymentId || null,
+      paymentMethod:
+        tx.metadata?.paymentMethod ||
+        (tx.upiId ? 'UPI' : tx.bankName ? 'Bank Transfer' : isDebit ? 'Bank Transfer' : 'Wallet'),
       amount: rawAmount,
       type: isDebit ? 'debit' : 'credit',
       category: tx.category === WalletTransactionCategory.WITHDRAWAL ? 'withdrawal' : 'service',

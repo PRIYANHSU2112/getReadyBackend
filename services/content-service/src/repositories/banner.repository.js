@@ -1,18 +1,23 @@
 import { BannerModel } from '../models/banner.model.js';
 
+// Banners saved before placements existed have no field; they belong to HOME.
+const placementQuery = (placement) => (placement === 'HOME' ? { $in: ['HOME', null] } : placement);
+
 export class BannerRepository {
-  async findActive() {
+  async findActive({ placement = 'HOME' } = {}) {
     const now = new Date();
     return BannerModel.find({
       isActive: true,
+      placement: placementQuery(placement),
       $or: [{ startDate: null }, { startDate: { $lte: now } }],
       $and: [{ $or: [{ endDate: null }, { endDate: { $gte: now } }] }],
     }).sort({ displayOrder: 1, createdAt: -1 });
   }
 
-  async list({ limit = 20, skip = 0, isActive } = {}) {
+  async list({ limit = 20, skip = 0, isActive, placement } = {}) {
     const query = {};
     if (typeof isActive === 'boolean') query.isActive = isActive;
+    if (placement) query.placement = placementQuery(placement);
     const [banners, total] = await Promise.all([
       BannerModel.find(query).sort({ displayOrder: 1, createdAt: -1 }).skip(skip).limit(limit),
       BannerModel.countDocuments(query),

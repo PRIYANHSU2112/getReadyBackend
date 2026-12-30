@@ -48,6 +48,8 @@ export const catalogValidator = {
     gender: Joi.string().valid('all', 'female', 'male', 'unisex').optional(),
     status: Joi.string().valid('PENDING_APPROVAL', 'APPROVED', 'REJECTED').optional(),
     isActive: Joi.boolean().optional(),
+    // URLs of existing images/videos to drop (repeated multipart field or JSON array).
+    removeMedia: Joi.alternatives(Joi.array().items(Joi.string().uri()), Joi.string().uri()).optional(),
   }),
 
   createPackage: Joi.object({
@@ -58,9 +60,18 @@ export const catalogValidator = {
     price: Joi.number().min(0).required(),
     originalPrice: Joi.number().min(0).optional().allow(null),
     discountedPrice: Joi.number().min(0).optional().allow(null),
+    packageType: Joi.string().valid('FIXED', 'CUSTOM').default('FIXED'),
+    selectCount: Joi.number().integer().min(1).when('packageType', {
+      is: 'CUSTOM',
+      then: Joi.required(),
+      otherwise: Joi.optional().allow(null),
+    }),
     minSelectCount: Joi.number().min(1).default(1),
     maxSelectCount: Joi.number().min(1).default(1),
     selectionNotice: Joi.string().trim().optional().allow(null, ''),
+    status: Joi.string().valid('PENDING_APPROVAL', 'APPROVED', 'REJECTED').optional(),
+    isActive: Joi.boolean().optional(),
+    thumbnail: Joi.object({ url: Joi.string().uri().allow(null, ''), publicId: Joi.string().allow(null, '') }).optional(),
     durationMinMinutes: Joi.number().min(5).default(60),
     durationMaxMinutes: Joi.number().min(5).default(90),
     badges: Joi.array().items(Joi.string()).optional(),

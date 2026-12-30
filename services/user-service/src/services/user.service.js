@@ -3,6 +3,17 @@ import bcrypt from 'bcryptjs';
 import { AppError, HttpStatus, ErrorCodes } from '@getready/errors';
 import { EVENT_TYPES } from '@getready/rabbitmq';
 
+/**
+ * Referral & Earn: when a referred customer's first completed booking is worth at least
+ * `minBookingValue`, the referrer gets `referrerReward` and the new customer `refereeReward`
+ * (Glow Wallet credits, paid once by wallet-service).
+ */
+export const REFERRAL_PROGRAM = Object.freeze({
+  referrerReward: Number(process.env.REFERRAL_REFERRER_REWARD || 200),
+  refereeReward: Number(process.env.REFERRAL_REFEREE_REWARD || 100),
+  minBookingValue: Number(process.env.REFERRAL_MIN_BOOKING_VALUE || 499),
+});
+
 export class UserService {
   /**
    * @param {import('../repositories/user.repository.js').UserRepository} userRepository
@@ -86,9 +97,55 @@ export class UserService {
     return sanitized;
   }
 
+  async banAccount({ phone, email, role, reason } = {}) {
+    if (!phone && !email) {
+      throw new AppError(
+        'Registered mobile number or email address is required.',
+        HttpStatus.BAD_REQUEST,
+        ErrorCodes.VALIDATION_ERROR,
+      );
+    }
+
+    const user = await this.userRepository.findForBan({ phone, email, role });
+    if (!user) {
+      throw new AppError(
+        'No account found with the provided mobile number or email address.',
+        HttpStatus.NOT_FOUND,
+        ErrorCodes.NOT_FOUND,
+      );
+    }
+
+    const alreadyBanned =
+      user.isActive === false || Boolean(user.deletedAt) || user.status === 'DEACTIVATED';
+    if (!alreadyBanned) {
+      user.isActive = false;
+      user.status = 'DEACTIVATED';
+      user.deletedAt = new Date();
+      user.fcmToken = null;
+      if (reason) {
+        user.notes = `[Play Store Ban/Deletion] ${String(reason).trim().slice(0, 300)}`;
+      }
+      await user.save();
+    }
+
+    return {
+      userId: user._id.toString(),
+      role: user.role,
+      alreadyBanned,
+      deactivatedAt: user.deletedAt,
+    };
+  }
+
   async findOrCreateMobileUser({ phone, role = 'customer', name, referralCode, fcmToken }) {
-    let user = await this.userRepository.findByPhone(phone, { role, lean: false });
+    let user = await this.userRepository.findByPhone(phone, { role, includeDeleted: true, lean: false });
     if (user) {
+      if (user.isActive === false || user.deletedAt || user.status === 'SUSPENDED' || user.status === 'DEACTIVATED') {
+        throw new AppError(
+          'This account has been deactivated or banned. Please contact support.',
+          HttpStatus.FORBIDDEN,
+          ErrorCodes.FORBIDDEN,
+        );
+      }
       if (fcmToken) user.fcmToken = fcmToken;
       user.phoneVerifiedAt = new Date();
       user.lastLoginAt = new Date();
@@ -124,6 +181,45 @@ export class UserService {
     return sanitized;
   }
 
+  async banAccount({ phone, email, role, reason } = {}) {
+    if (!phone && !email) {
+      throw new AppError(
+        'Registered mobile number or email address is required.',
+        HttpStatus.BAD_REQUEST,
+        ErrorCodes.VALIDATION_ERROR,
+      );
+    }
+
+    const user = await this.userRepository.findForBan({ phone, email, role });
+    if (!user) {
+      throw new AppError(
+        'No account found with the provided mobile number or email address.',
+        HttpStatus.NOT_FOUND,
+        ErrorCodes.NOT_FOUND,
+      );
+    }
+
+    const alreadyBanned =
+      user.isActive === false || Boolean(user.deletedAt) || user.status === 'DEACTIVATED';
+    if (!alreadyBanned) {
+      user.isActive = false;
+      user.status = 'DEACTIVATED';
+      user.deletedAt = new Date();
+      user.fcmToken = null;
+      if (reason) {
+        user.notes = `[Play Store Ban/Deletion] ${String(reason).trim().slice(0, 300)}`;
+      }
+      await user.save();
+    }
+
+    return {
+      userId: user._id.toString(),
+      role: user.role,
+      alreadyBanned,
+      deactivatedAt: user.deletedAt,
+    };
+  }
+
   async findByEmailForAuth(email) {
     const user = await this.userRepository.findByEmail(email, { includePassword: true, lean: true });
     if (!user) return null;
@@ -132,6 +228,30 @@ export class UserService {
       id: user._id.toString(),
       passwordHash: user.password,
     };
+  }
+
+  async findByPhoneForAdminAuth(phone) {
+    const raw = String(phone || '').trim();
+    if (!raw) return null;
+    const digits = raw.replace(/\D/g, '');
+    const local10 = digits.length >= 10 ? digits.slice(-10) : digits;
+    const candidates = Array.from(
+      new Set(
+        [raw, digits, local10, `0${local10}`, `+91${local10}`, `91${local10}`, `+91 ${local10}`, `91 ${local10}`].filter(
+          Boolean,
+        ),
+      ),
+    );
+    const allowedRoles = new Set(['admin', 'super_admin']);
+    for (const candidate of candidates) {
+      for (const role of allowedRoles) {
+        const user = await this.userRepository.findByPhone(candidate, { role, lean: true });
+        if (user && user.isActive !== false && !user.deletedAt) {
+          return this.#sanitize(user);
+        }
+      }
+    }
+    return null;
   }
 
   async getUserById(id) {
@@ -150,7 +270,7 @@ export class UserService {
     if (query.status) filter.status = query.status.toUpperCase();
     if (query.isActive !== undefined) filter.isActive = query.isActive === 'true' || query.isActive === true;
     if (query.search) {
-      const regex = new RegExp(query.search, 'i');
+      const regex = new RegExp(String(query.search).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
       filter.$or = [{ name: regex }, { email: regex }, { phone: regex }];
     }
 
@@ -182,11 +302,29 @@ export class UserService {
       payload.profileImageUrl = uploaded.url;
     }
 
+    if (payload.email === '') {
+      delete payload.email;
+    } else if (payload.email) {
+      const existingEmail = await this.userRepository.findByEmail(payload.email, { includeDeleted: true, lean: true });
+      if (existingEmail && String(existingEmail._id) !== String(id)) {
+        throw new AppError('Email address is already registered to another account', HttpStatus.CONFLICT, ErrorCodes.CONFLICT);
+      }
+    }
+
     if (payload.password) {
       payload.password = await bcrypt.hash(payload.password, 12);
     }
 
-    const updated = await this.userRepository.updateById(id, payload);
+    let updated;
+    try {
+      updated = await this.userRepository.updateById(id, payload);
+    } catch (err) {
+      if (err?.code === 11000) {
+        const field = err?.keyPattern?.phone ? 'Phone number' : 'Email address';
+        throw new AppError(`${field} is already registered to another account`, HttpStatus.CONFLICT, ErrorCodes.CONFLICT);
+      }
+      throw err;
+    }
     if (!updated) throw new AppError('User not found', HttpStatus.NOT_FOUND, ErrorCodes.NOT_FOUND);
 
     const sanitized = this.#sanitize(updated);
@@ -201,6 +339,45 @@ export class UserService {
     }
 
     return sanitized;
+  }
+
+  async banAccount({ phone, email, role, reason } = {}) {
+    if (!phone && !email) {
+      throw new AppError(
+        'Registered mobile number or email address is required.',
+        HttpStatus.BAD_REQUEST,
+        ErrorCodes.VALIDATION_ERROR,
+      );
+    }
+
+    const user = await this.userRepository.findForBan({ phone, email, role });
+    if (!user) {
+      throw new AppError(
+        'No account found with the provided mobile number or email address.',
+        HttpStatus.NOT_FOUND,
+        ErrorCodes.NOT_FOUND,
+      );
+    }
+
+    const alreadyBanned =
+      user.isActive === false || Boolean(user.deletedAt) || user.status === 'DEACTIVATED';
+    if (!alreadyBanned) {
+      user.isActive = false;
+      user.status = 'DEACTIVATED';
+      user.deletedAt = new Date();
+      user.fcmToken = null;
+      if (reason) {
+        user.notes = `[Play Store Ban/Deletion] ${String(reason).trim().slice(0, 300)}`;
+      }
+      await user.save();
+    }
+
+    return {
+      userId: user._id.toString(),
+      role: user.role,
+      alreadyBanned,
+      deactivatedAt: user.deletedAt,
+    };
   }
 
   async updateLastLogin(id, extra = {}) {
@@ -267,7 +444,60 @@ export class UserService {
     return this.userRepository.getAdminStats({ startDate, endDate });
   }
 
+  async listMyReferrals(userId, query = {}) {
+    return this.userRepository.findReferralsBy(userId, query);
+  }
+
   async listReferrals(query = {}) {
     return this.userRepository.findReferrals(query);
+  }
+
+  async myReferralStats(userId) {
+    const stats = await this.userRepository.referralStats(userId);
+    return {
+      invited: stats.invited,
+      successful: stats.successful,
+      pending: stats.pending,
+      totalEarned: stats.referrerEarnings,
+      program: REFERRAL_PROGRAM,
+    };
+  }
+
+  async referralProgramStats() {
+    return { ...(await this.userRepository.referralStats()), program: REFERRAL_PROGRAM };
+  }
+
+  /**
+   * wallet-service asks after a booking completes. Eligible only for a referred customer's booking
+   * worth at least the minimum, once per customer; a replay for the same booking returns the same claim.
+   */
+  async claimReferralReward({ refereeId, bookingId, bookingValue }) {
+    if (!(Number(bookingValue) >= REFERRAL_PROGRAM.minBookingValue)) {
+      return { eligible: false, reason: 'BELOW_MINIMUM' };
+    }
+    let claim;
+    try {
+      claim = await this.userRepository.claimReferralReward(refereeId, bookingId, {
+        referrerAmount: REFERRAL_PROGRAM.referrerReward,
+        refereeAmount: REFERRAL_PROGRAM.refereeReward,
+      });
+    } catch (err) {
+      if (err?.name === 'CastError') return { eligible: false, reason: 'NOT_REFERRED' };
+      throw err;
+    }
+    if (!claim?.referralReward || !claim.referredBy) return { eligible: false, reason: 'NOT_ELIGIBLE' };
+    return {
+      eligible: true,
+      status: claim.referralReward.status,
+      refereeId: String(refereeId),
+      referrerId: String(claim.referredBy),
+      referrerAmount: claim.referralReward.referrerAmount,
+      refereeAmount: claim.referralReward.refereeAmount,
+    };
+  }
+
+  async markReferralRewardCredited(refereeId) {
+    await this.userRepository.markReferralRewardCredited(refereeId);
+    return { credited: true };
   }
 }

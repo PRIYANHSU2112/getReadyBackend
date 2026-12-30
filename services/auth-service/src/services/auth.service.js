@@ -37,9 +37,22 @@ export class AuthService {
   }
 
   #generateOtp() {
-    const max = 10 ** this.config.otp.length;
+    const length = this.config.otp?.length || 6;
+    const max = 10 ** length;
     const num = crypto.randomInt(0, max);
-    return String(num).padStart(this.config.otp.length, '0');
+    return String(num).padStart(length, '0');
+  }
+
+  #normalizePhoneDigits(phone) {
+    const digits = String(phone || '').replace(/\D/g, '');
+    return digits.length >= 10 ? digits.slice(-10) : digits;
+  }
+
+  #isDummyOtpPhone(phone) {
+    if (process.env.NODE_ENV === 'production') return false;
+    const dummy = this.config.dummyOtp;
+    if (!dummy?.enabled || !dummy?.phone || !phone) return false;
+    return this.#normalizePhoneDigits(phone) === this.#normalizePhoneDigits(dummy.phone);
   }
 
   async #issueTokenPair(user, { createdByIp = null, userAgent = null } = {}) {
@@ -78,7 +91,7 @@ export class AuthService {
     };
   }
 
-  async #sendOtpWithRateLimit({ purpose, identifier, channel, phone, email }) {
+  async #sendOtpWithRateLimit({ purpose, identifier, channel, phone, email, appHash, role }) {
     const otpKey = this.otpRepository.otpKey(purpose, identifier);
     const cooldownKey = this.otpRepository.cooldownKey(purpose, identifier);
     const resendKey = this.otpRepository.resendKey(purpose, identifier);
@@ -104,7 +117,8 @@ export class AuthService {
       );
     }
 
-    const otp = this.config.isProduction ? this.#generateOtp() : '123456';
+    const isDummy = channel === 'mobile' && this.#isDummyOtpPhone(phone);
+    const otp = isDummy ? String(this.config.dummyOtp?.code || '123456') : this.#generateOtp();
     await Promise.all([
       this.otpRepository.setOtpRecord(
         otpKey,
@@ -118,7 +132,14 @@ export class AuthService {
     ]);
 
     if (channel === 'mobile') {
-      await this.smsService.sendOtp(phone, otp, purpose);
+      if (!isDummy) {
+        try {
+          await this.smsService.sendOtp(phone, otp, purpose, { appHash, role });
+        } catch (err) {
+          await this.otpRepository.deleteOtpRecord(otpKey);
+          throw err;
+        }
+      }
     } else {
       await this.smsService.sendEmailOtp(email, otp, purpose);
     }
@@ -126,10 +147,11 @@ export class AuthService {
     return {
       message: 'OTP sent successfully',
       expiresIn: this.config.otp.ttlSeconds,
+      resendCooldown: this.config.otp.resendCooldownSeconds,
     };
   }
 
-  async #verifyOtp({ purpose, identifier, otp }) {
+  async #verifyOtp({ purpose, identifier, otp, phone = null }) {
     const otpKey = this.otpRepository.otpKey(purpose, identifier);
     const record = await this.otpRepository.getOtpRecord(otpKey);
 
@@ -150,7 +172,12 @@ export class AuthService {
       );
     }
 
-    if (record.otp !== otp) {
+    const isDummyMatch =
+      phone &&
+      this.#isDummyOtpPhone(phone) &&
+      otp === String(this.config.dummyOtp?.code || '123456');
+
+    if (record.otp !== otp && !isDummyMatch) {
       await this.otpRepository.setOtpRecord(
         otpKey,
         { ...record, attempts: record.attempts + 1 },
@@ -196,6 +223,57 @@ export class AuthService {
         userId: user.id || user._id,
         role: user.role,
         email: user.email,
+        channel: 'admin',
+      }).catch(() => {});
+    }
+
+    return { ...tokenPair, user: sanitized || user };
+  }
+
+  async adminSendOtp({ phone }) {
+    const user = await this.userClient.findByPhoneForAdminAuth(phone);
+    const allowedAdminRoles = new Set(['admin', 'super_admin']);
+    if (!user || !allowedAdminRoles.has(user.role) || user.isActive === false || user.deletedAt) {
+      throw new UnauthorizedError('No active administrator account found for this mobile number');
+    }
+
+    return this.#sendOtpWithRateLimit({
+      purpose: 'admin_login',
+      identifier: this.#normalizePhoneDigits(phone),
+      channel: 'mobile',
+      phone,
+    });
+  }
+
+  async adminResendOtp({ phone }) {
+    return this.adminSendOtp({ phone });
+  }
+
+  async adminVerifyOtp({ phone, otp }, reqInfo = {}) {
+    await this.#verifyOtp({
+      purpose: 'admin_login',
+      identifier: this.#normalizePhoneDigits(phone),
+      otp,
+      phone,
+    });
+
+    const user = await this.userClient.findByPhoneForAdminAuth(phone);
+    const allowedAdminRoles = new Set(['admin', 'super_admin']);
+    if (!user || !allowedAdminRoles.has(user.role) || user.isActive === false || user.deletedAt) {
+      throw new UnauthorizedError('No active administrator account found for this mobile number');
+    }
+
+    const sanitized = await this.userClient.updateLastLogin(user.id || user._id, {
+      phoneVerifiedAt: user.phoneVerifiedAt || new Date(),
+    });
+
+    const tokenPair = await this.#issueTokenPair(sanitized || user, reqInfo);
+
+    if (this.eventPublisher) {
+      this.eventPublisher.publish('auth.login', EVENT_TYPES.USER_LOGGED_IN, {
+        userId: user.id || user._id,
+        role: user.role,
+        phone: user.phone,
         channel: 'admin',
       }).catch(() => {});
     }
@@ -249,17 +327,19 @@ export class AuthService {
     return { message: 'Password reset successful', user };
   }
 
-  async mobileSendOtp({ phone, role }) {
+  async mobileSendOtp({ phone, role, appHash }) {
     return this.#sendOtpWithRateLimit({
       purpose: 'login',
-      identifier: `${phone}:${role}`,
+      identifier: `${this.#normalizePhoneDigits(phone)}:${role}`,
       channel: 'mobile',
       phone,
+      appHash,
+      role,
     });
   }
 
-  async mobileResendOtp({ phone, role }) {
-    return this.mobileSendOtp({ phone, role });
+  async mobileResendOtp({ phone, role, appHash }) {
+    return this.mobileSendOtp({ phone, role, appHash });
   }
 
   async mobileVerifyOtp(
@@ -268,8 +348,9 @@ export class AuthService {
   ) {
     await this.#verifyOtp({
       purpose: 'login',
-      identifier: `${phone}:${role}`,
+      identifier: `${this.#normalizePhoneDigits(phone)}:${role}`,
       otp,
+      phone,
     });
 
     const user = await this.userClient.findOrCreateMobileUser({
@@ -359,5 +440,11 @@ export class AuthService {
 
   async getMe(userId) {
     return this.userClient.getMe(userId);
+  }
+
+  async revokeAllTokensForUser(userId) {
+    if (this.refreshTokenRepository && userId) {
+      await this.refreshTokenRepository.revokeAllUserTokens(userId);
+    }
   }
 }

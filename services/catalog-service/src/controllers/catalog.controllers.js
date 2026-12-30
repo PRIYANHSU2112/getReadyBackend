@@ -1,4 +1,12 @@
-import { ApiResponse, HttpStatus } from '@getready/errors';
+import { ApiResponse, HttpStatus, AppError, ErrorCodes } from '@getready/errors';
+
+// Identity comes from the gateway-verified headers, never the request body.
+const callerId = (req) => {
+  const id = req.headers['x-user-id'] || req.user?.id;
+  if (!id) throw new AppError('Authentication required', HttpStatus.UNAUTHORIZED, ErrorCodes.UNAUTHORIZED);
+  return String(id);
+};
+const isBeautician = (req) => String(req.headers['x-user-role'] || req.user?.role || '').toLowerCase() === 'beautician';
 
 export class CategoryController {
   constructor(categoryService) {
@@ -107,13 +115,47 @@ export class ServiceController {
   };
 
   create = async (req, res) => {
+    // Beautician submissions are attributed to the caller and forced into admin review.
+    if (isBeautician(req)) {
+      const item = await this.catalogItemService.createMine(callerId(req), req.body, req.files || {});
+      return ApiResponse.created(res, item, 'Service submitted for review');
+    }
     const item = await this.catalogItemService.create(req.body, req.files || {});
     return ApiResponse.created(res, item, 'Service created successfully');
   };
 
   update = async (req, res) => {
+    // A beautician may only edit their own service (never status/approval fields).
+    if (isBeautician(req)) return this.updateMine(req, res);
     const item = await this.catalogItemService.update(req.params.id, req.body, req.files || {});
     return ApiResponse.success(res, item, 'Service updated successfully');
+  };
+
+  // ── Beautician "My Services" (scoped to the verified x-user-id) ──
+  listMine = async (req, res) => {
+    const result = await this.catalogItemService.listMine(callerId(req), req.query);
+    return ApiResponse.paginated(res, result.items, result.meta, 'Your services fetched successfully');
+  };
+
+  getMine = async (req, res) => {
+    const item = await this.catalogItemService.getMine(callerId(req), req.params.id);
+    return ApiResponse.success(res, item, 'Service fetched successfully');
+  };
+
+  updateMine = async (req, res) => {
+    const item = await this.catalogItemService.updateMine(callerId(req), req.params.id, req.body, req.files || {});
+    const message = item?.hasPendingChanges ? 'Changes submitted for admin review' : 'Service updated and sent for review';
+    return ApiResponse.success(res, item, message);
+  };
+
+  setMineStatus = async (req, res) => {
+    const item = await this.catalogItemService.setMineActive(callerId(req), req.params.id, req.body.isActive);
+    return ApiResponse.success(res, item, 'Service status updated successfully');
+  };
+
+  removeMine = async (req, res) => {
+    await this.catalogItemService.removeMine(callerId(req), req.params.id);
+    return ApiResponse.success(res, { id: req.params.id }, 'Service deleted successfully');
   };
 
   remove = async (req, res) => {
@@ -196,13 +238,40 @@ export class PackageController {
   };
 
   create = async (req, res) => {
+    if (isBeautician(req)) {
+      const item = await this.packageService.createMine(callerId(req), req.body, req.files || {});
+      return ApiResponse.created(res, item, 'Package submitted for review');
+    }
     const item = await this.packageService.create(req.body, req.files || {});
     return ApiResponse.created(res, item, 'Package created successfully');
   };
 
   update = async (req, res) => {
+    // This route has no validator, so partner edits must go through the owner-scoped whitelist.
+    if (isBeautician(req)) return this.updateMine(req, res);
     const item = await this.packageService.update(req.params.id, req.body, req.files || {});
     return ApiResponse.success(res, item, 'Package updated successfully');
+  };
+
+  // ── Beautician "My Packages" ──
+  listMine = async (req, res) => {
+    const result = await this.packageService.listMine(callerId(req), req.query);
+    return ApiResponse.paginated(res, result.items, result.meta, 'Your packages fetched successfully');
+  };
+
+  getMine = async (req, res) => {
+    const item = await this.packageService.getMine(callerId(req), req.params.id);
+    return ApiResponse.success(res, item, 'Package fetched successfully');
+  };
+
+  updateMine = async (req, res) => {
+    const item = await this.packageService.updateMine(callerId(req), req.params.id, req.body, req.files || {});
+    return ApiResponse.success(res, item, 'Package updated and sent for review');
+  };
+
+  removeMine = async (req, res) => {
+    await this.packageService.removeMine(callerId(req), req.params.id);
+    return ApiResponse.success(res, { id: req.params.id }, 'Package deleted successfully');
   };
 
   approve = async (req, res) => {

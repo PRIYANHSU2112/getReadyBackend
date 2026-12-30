@@ -13,7 +13,11 @@ const userSchema = new mongoose.Schema(
       type: String,
       trim: true,
     },
-    password: { type: String, minlength: 6, select: false },
+    password: {
+      type: String,
+      minlength: 6,
+      select: false
+    },
     role: {
       type: String,
       required: true,
@@ -41,6 +45,21 @@ const userSchema = new mongoose.Schema(
     referredBy: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',
+      default: null,
+    },
+    // Referral & Earn: set once, on this (referred) user's first eligible completed booking.
+    referralReward: {
+      type: new mongoose.Schema(
+        {
+          status: { type: String, enum: ['CLAIMED', 'CREDITED'], default: 'CLAIMED' },
+          bookingId: { type: String, required: true },
+          referrerAmount: { type: Number, required: true, min: 0 },
+          refereeAmount: { type: Number, required: true, min: 0 },
+          claimedAt: { type: Date, default: Date.now },
+          creditedAt: { type: Date, default: null },
+        },
+        { _id: false },
+      ),
       default: null,
     },
     fcmToken: { type: String, default: null },
@@ -83,6 +102,7 @@ userSchema.index(
   { unique: true, partialFilterExpression: { userNumber: { $type: 'string' } } },
 );
 userSchema.index({ role: 1, isActive: 1, deletedAt: 1, createdAt: -1 });
+userSchema.index({ referredBy: 1, createdAt: -1 });
 
 userSchema.pre('validate', function stripEmptyUniqueFields(next) {
   if (this.email === null || this.email === '') this.email = undefined;

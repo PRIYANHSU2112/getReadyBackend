@@ -21,3 +21,7 @@ npm-debug.log*
 .nyc_output/
 tmp/
 temp/
+
+# Firebase service account (never commit)
+secrets/
+*firebase-service-account*.json

@@ -5,14 +5,14 @@ import cors from 'cors';
 import { createHttpLogger, logger } from '@getready/logger';
 import { correlationMiddleware } from '@getready/tracing';
 import { createMetricsMiddleware, register } from '@getready/metrics';
-import { AppError, HttpStatus } from '@getready/errors';
+import { AppError, HttpStatus, ErrorCodes } from '@getready/errors';
 import { CartRepository } from './repositories/cart.repository.js';
 import { CatalogClient } from './services/catalog-client.js';
 import { CartService } from './services/cart.service.js';
 import { CartController } from './controllers/cart.controller.js';
 import { createCartRoutes } from './routes/cart.routes.js';
 
-export function createApp(redisClient = null) {
+export function createApp(redisClient = null, deps = {}) {
   const app = express();
 
   app.use(helmet());
@@ -58,13 +58,22 @@ export function createApp(redisClient = null) {
   });
 
   // Wiring dependencies
-  const cartRepository = new CartRepository();
-  const catalogClient = new CatalogClient();
-  const cartService = new CartService(cartRepository, catalogClient, redisClient);
+  const cartService = deps.cartService || new CartService(new CartRepository(), new CatalogClient(), redisClient);
   const cartController = new CartController(cartService);
 
+  // Every cart route belongs to a user: answer 401 instead of failing on a missing identity.
+  const requireUser = (req, res, next) => {
+    if (!req.user?.id) {
+      return res.status(HttpStatus.UNAUTHORIZED).json({
+        success: false,
+        error: { code: ErrorCodes.UNAUTHORIZED, message: 'Authentication required', requestId: req.headers['x-request-id'] || req.id },
+      });
+    }
+    return next();
+  };
+
   // Mount routes
-  app.use('/api/v1/cart', createCartRoutes(cartController));
+  app.use('/api/v1/cart', requireUser, createCartRoutes(cartController));
 
   // Error Handler
   app.use((err, req, res, next) => {

@@ -1,6 +1,10 @@
 import { ApiResponse, HttpStatus } from '@getready/errors';
 import { defaultStorageService } from '@getready/storage';
 
+// Banner media kind from the uploaded MIME type (apps autoplay videos muted).
+const mediaTypeOf = (mime = '') => (mime.startsWith('video/') ? 'video' : mime === 'image/gif' ? 'gif' : 'image');
+import { BANNER_PLACEMENTS } from '../models/banner.model.js';
+
 export class BannerController {
   constructor(bannerService, storageService = defaultStorageService) {
     this.bannerService = bannerService;
@@ -8,12 +12,15 @@ export class BannerController {
   }
 
   listActive = async (req, res) => {
-    const banners = await this.bannerService.getHomeBanners();
+    // /home/banners is mounted without the validator, so an unknown placement falls back here.
+    const requested = String(req.query?.placement || '').toUpperCase();
+    const placement = BANNER_PLACEMENTS.includes(requested) ? requested : 'HOME';
+    const banners = await this.bannerService.getHomeBanners(placement);
     return ApiResponse.success(res, banners, 'Active banners retrieved successfully');
   };
 
   list = async (req, res) => {
-    const { limit = 20, page = 1, isActive } = req.query;
+    const { limit = 20, page = 1, isActive, placement } = req.query;
     const skip = (Number(page) - 1) * Number(limit);
     const parsedActive = isActive === undefined ? undefined : String(isActive) === 'true';
 
@@ -21,6 +28,7 @@ export class BannerController {
       limit: Number(limit),
       skip,
       isActive: parsedActive,
+      placement,
     });
 
     return ApiResponse.success(res, result.banners, 'Banners retrieved successfully', HttpStatus.OK, {
@@ -42,6 +50,7 @@ export class BannerController {
       const uploadResult = await this.storageService.upload(req.file, 'banners', true);
       if (uploadResult && uploadResult.url) {
         data.imageUrl = uploadResult.url;
+        data.mediaType = mediaTypeOf(req.file.mimetype);
       }
     }
     const banner = await this.bannerService.create(data);
@@ -55,6 +64,7 @@ export class BannerController {
       const uploadResult = await this.storageService.upload(req.file, 'banners', true);
       if (uploadResult && uploadResult.url) {
         data.imageUrl = uploadResult.url;
+        data.mediaType = mediaTypeOf(req.file.mimetype);
       }
     }
     const banner = await this.bannerService.update(id, data);

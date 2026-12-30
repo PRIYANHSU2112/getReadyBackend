@@ -22,6 +22,12 @@ const reviewSchema = new mongoose.Schema(
   { timestamps: true },
 );
 
+// One customer review per booking and service (admin-created reviews have no booking and are exempt).
+reviewSchema.index(
+  { userId: 1, bookingId: 1, serviceId: 1 },
+  { unique: true, partialFilterExpression: { userId: { $type: 'objectId' }, bookingId: { $type: 'objectId' }, serviceId: { $type: 'objectId' } } },
+);
+
 reviewSchema.methods.toJSON = function toJSON() {
   const obj = this.toObject();
   obj.id = obj._id?.toString();

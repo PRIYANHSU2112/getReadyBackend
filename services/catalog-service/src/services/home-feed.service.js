@@ -45,10 +45,12 @@ export class HomeFeedService {
         ServiceModel.find({ isActive: true, status: 'APPROVED', deletedAt: null })
           .sort({ displayOrder: 1, ratingAvg: -1 })
           .limit(8)
-          .select('_id name slug price discountedPrice durationMinMinutes durationMaxMinutes thumbnail images ratingAvg ratingCount badges isFeatured')
+          .select('_id name slug categoryId shortDescription description price discountedPrice durationMinMinutes durationMaxMinutes thumbnail images ratingAvg ratingCount badges isFeatured')
+          .populate('categoryId', 'name')
           .lean(),
 
-        PackageModel.find({ isActive: true, status: 'APPROVED', deletedAt: null })
+        // Custom ("pick N") packages have their own screen, so keep them out of the trending carousel.
+        PackageModel.find({ isActive: true, status: 'APPROVED', deletedAt: null, packageType: { $ne: 'CUSTOM' } })
           .sort({ ratingAvg: -1, createdAt: -1 })
           .limit(6)
           .select('_id name slug price originalPrice discountedPrice durationMinMinutes durationMaxMinutes thumbnail badges ratingAvg ratingCount items description')
@@ -86,6 +88,9 @@ export class HomeFeedService {
           id: s._id.toString(),
           title: s.name,
           slug: s.slug,
+          category: s.categoryId?.name || null,
+          categoryId: s.categoryId?._id?.toString?.() || (typeof s.categoryId === 'string' ? s.categoryId : null),
+          description: s.shortDescription || s.description || null,
           price: s.discountedPrice || s.price,
           originalPrice: s.price,
           discount: discountPercent > 0 ? `${discountPercent}% OFF` : null,

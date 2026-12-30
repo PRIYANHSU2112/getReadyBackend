@@ -6,6 +6,8 @@ export default {
   setupFiles: ['<rootDir>/tests/env.js'],
   setupFilesAfterEnv: ['<rootDir>/tests/setup.js'],
   moduleNameMapper: {
+    // cart-service ships its own copy of this Express patch; two copies both redefine Layer#handle and crash.
+    '^express-async-errors$': '<rootDir>/node_modules/express-async-errors',
     '^@getready/storage$': '<rootDir>/packages/storage/src/index.js',
     '^@getready/(.*)$': '<rootDir>/packages/$1',
   },

@@ -20,6 +20,7 @@ import { SupportService } from './services/support.service.js';
 import { SupportController } from './controllers/support.controller.js';
 import { createSupportRoutes } from './routes/support.routes.js';
 import { ReviewRepository } from './repositories/review.repository.js';
+import { BookingClient } from './services/booking-client.js';
 import { ReviewService } from './services/review.service.js';
 import { ReviewController } from './controllers/review.controller.js';
 import { createReviewRoutes } from './routes/review.routes.js';
@@ -35,6 +36,7 @@ import { CompanyRepository } from './repositories/company.repository.js';
 import { CompanyService } from './services/company.service.js';
 import { CompanyController } from './controllers/company.controller.js';
 import { createCompanyRoutes } from './routes/company.routes.js';
+import { createAppConfigRoutes } from './routes/app-config.routes.js';
 
 export function createApp() {
   const app = express();
@@ -95,7 +97,7 @@ export function createApp() {
   const supportController = new SupportController(supportService);
 
   const reviewRepository = new ReviewRepository();
-  const reviewService = new ReviewService(reviewRepository);
+  const reviewService = new ReviewService(reviewRepository, null, new BookingClient());
   const reviewController = new ReviewController(reviewService);
 
   const cmsRepository = new CmsRepository();
@@ -143,6 +145,7 @@ export function createApp() {
   app.use('/api/v1/content/faq', faqRoutes);
   app.use('/api/v1/content', cmsRoutes);
   app.use('/api/v1/company', companyRoutes);
+  app.use('/api/v1/app-config', createAppConfigRoutes());
   app.use('/api/v1/content/company', companyRoutes);
 
   // Error Handler

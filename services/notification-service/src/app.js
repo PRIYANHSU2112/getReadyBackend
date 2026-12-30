@@ -8,6 +8,7 @@ import { createMetricsMiddleware, register } from '@getready/metrics';
 import { AppError, HttpStatus } from '@getready/errors';
 import { NotificationRepository } from './repositories/notification.repository.js';
 import { NotificationService } from './services/notification.service.js';
+import { pushService } from './services/push.service.js';
 import { NotificationController } from './controllers/notification.controller.js';
 import { createNotificationRoutes } from './routes/notification.routes.js';
 
@@ -58,8 +59,26 @@ export function createApp() {
 
   // Wiring dependencies
   const notificationRepository = new NotificationRepository();
-  const notificationService = new NotificationService(notificationRepository);
-  const notificationController = new NotificationController(notificationService);
+  const notificationService = new NotificationService(notificationRepository, pushService);
+  const notificationController = new NotificationController(notificationService, pushService);
+
+  // Internal fallback event ingestion (used if RabbitMQ is temporarily unavailable)
+  app.post('/api/v1/notifications/internal/event', async (req, res) => {
+    const consumer = req.app.locals.notificationConsumer;
+    if (!consumer) {
+      return res.status(HttpStatus.SERVICE_UNAVAILABLE).json({ success: false, message: 'Consumer not initialized' });
+    }
+    const { eventId, eventType, data } = req.body || {};
+    if (!eventType) {
+      return res.status(HttpStatus.BAD_REQUEST).json({ success: false, message: 'eventType is required' });
+    }
+    await consumer.handleEvent({
+      eventId: eventId || `http-${eventType}-${data?.bookingId || Date.now()}`,
+      eventType,
+      data: data || {},
+    });
+    return res.status(HttpStatus.OK).json({ success: true });
+  });
 
   // Mount routes
   app.use('/api/v1/notifications', createNotificationRoutes(notificationController));

@@ -26,10 +26,14 @@ export class BookingConsumer {
           if (eventType === 'PaymentSucceeded' && data.bookingId) {
             await this.bookingService.confirmBooking(data.bookingId, {
               paymentId: data.paymentId,
+              purpose: data.purpose ?? null,
+              amount: data.amount ?? null,
             });
-          } else if (eventType === 'PaymentFailed' && data.bookingId) {
-            await this.bookingService.cancelBooking(data.bookingId, {
-              cancellationReason: data.reason || 'Payment failed',
+          } else if (eventType === 'PaymentFailed' && data.bookingId && data.purpose !== 'ADD_ON') {
+            // (A failed add-on payment only keeps the End OTP locked; the customer pays again.)
+            // System-initiated: the booking is cancelled on behalf of the platform, not a user.
+            await this.bookingService.cancelBooking(data.bookingId, 'SYSTEM', {
+              reason: data.reason || 'Payment failed',
             });
           }
         });

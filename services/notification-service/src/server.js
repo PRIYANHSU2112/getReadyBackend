@@ -14,16 +14,21 @@ async function startServer() {
     app.locals.dbConnected = true;
 
     let rmqConnection = null;
+    let notificationConsumer = null;
     try {
       rmqConnection = new RabbitMQConnection(config.rabbitmq.url, 'notification-service');
       await rmqConnection.connect();
 
-      const eventConsumer = new EventConsumer(rmqConnection, 'notification.events.queue', 'notification-service');
-      const notificationConsumer = new NotificationConsumer(eventConsumer, notificationService);
+      const eventConsumer = new EventConsumer(rmqConnection, 'notification-service');
+      notificationConsumer = new NotificationConsumer(eventConsumer, notificationService);
       await notificationConsumer.start();
     } catch (err) {
       logger.warn({ err }, 'RabbitMQ connection deferred or unavailable at startup in notification-service');
+      if (!notificationConsumer) {
+        notificationConsumer = new NotificationConsumer(null, notificationService);
+      }
     }
+    app.locals.notificationConsumer = notificationConsumer;
 
     const server = http.createServer(app);
 

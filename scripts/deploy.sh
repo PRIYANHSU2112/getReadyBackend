@@ -60,6 +60,6 @@ docker image prune -f > /dev/null 2>&1 || true
 
 echo "================================================================="
 echo "🎉 DEPLOYMENT COMPLETED SUCCESSFULLY!"
-echo "   Gateway URL : https://api.getready.example.com"
+echo "   Gateway URL : https://api.getready.medimarg.in"
 echo "   Nginx Ingress: Ports 80 & 443"
 echo "================================================================="

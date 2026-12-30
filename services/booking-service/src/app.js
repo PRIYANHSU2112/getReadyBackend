@@ -7,6 +7,7 @@ import { createHttpLogger, logger } from '@getready/logger';
 import { correlationMiddleware } from '@getready/tracing';
 import { createMetricsMiddleware, metricsEndpointHandler } from '@getready/metrics';
 import { ApiResponse, HttpStatus, ErrorCodes } from '@getready/errors';
+import { StorageService } from '@getready/storage';
 import { config } from './config/index.js';
 import { mongooseConnection } from './database/index.js';
 
@@ -19,6 +20,7 @@ import {
 import { SlotInventory } from './inventory/slot.inventory.js';
 import { SlotService } from './services/slot.service.js';
 import { BookingService } from './services/booking.service.js';
+import { CheckoutClients } from './services/checkout.clients.js';
 import { CalendarService } from './services/calendar.service.js';
 
 import {
@@ -81,15 +83,26 @@ export function createApp(deps = {}) {
   const slotInventory = deps.slotInventory || new SlotInventory(config);
 
   const slotService = deps.slotService || new SlotService(slotRepo, slotInventory, deps.eventPublisher || null);
+  // One set of service clients: checkout reads cart/user and charges the wallet; cancel refunds it.
+  const checkoutClients = deps.checkoutClients || new CheckoutClients();
+  const storageService = deps.storageService || new StorageService(config.storage || {});
   const bookingService =
     deps.bookingService ||
-    new BookingService(bookingRepo, slotRepo, outboxRepo, slotInventory, deps.eventPublisher || null);
+    new BookingService(
+      bookingRepo,
+      slotRepo,
+      outboxRepo,
+      slotInventory,
+      deps.eventPublisher || null,
+      checkoutClients,
+      storageService,
+    );
   const calendarService =
     deps.calendarService ||
     new CalendarService(bookingRepo, slotRepo, deps.eventPublisher || null);
 
   const slotCtrl = new SlotController(slotService);
-  const bookingCtrl = new BookingController(bookingService);
+  const bookingCtrl = new BookingController(bookingService, checkoutClients);
   const calendarCtrl = new CalendarController(calendarService);
 
   const reportRepo = deps.reportRepository || new ReportRepository();

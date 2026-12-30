@@ -29,6 +29,13 @@ function mapForMember(item) {
   };
 }
 
+function resolveSnapshotBadges(snapshot) {
+  if (Array.isArray(snapshot?.badges) && snapshot.badges.length > 0) return snapshot.badges;
+  if (Number(snapshot?.rating) >= 4.8) return ['Top Rated'];
+  if (snapshot?.mrp != null && snapshot?.unitPrice != null && snapshot.unitPrice < snapshot.mrp) return ['Popular'];
+  return [];
+}
+
 function mapCartItem(item) {
   const lineId = idOf(item._id || item.id);
   return {
@@ -42,7 +49,7 @@ function mapCartItem(item) {
       name: item.snapshot?.name,
       thumbnail: item.snapshot?.thumbnail ?? null,
       durationLabel: item.snapshot?.durationLabel ?? null,
-      badges: item.snapshot?.badges || [],
+      badges: resolveSnapshotBadges(item.snapshot),
       unitPrice: item.snapshot?.unitPrice ?? 0,
       mrp: item.snapshot?.mrp ?? null,
       rating: item.snapshot?.rating ?? null,
@@ -52,6 +59,8 @@ function mapCartItem(item) {
     packageMeta: item.packageMeta
       ? {
         subtitle: item.packageMeta.subtitle ?? null,
+        packageType: item.packageMeta.packageType ?? 'FIXED',
+        selectCount: item.packageMeta.selectCount ?? null,
         selectionRule: item.packageMeta.selectionRule
           ? {
             minSelect: item.packageMeta.selectionRule.minSelect ?? null,
@@ -96,19 +105,22 @@ function buildRecipients(items) {
   return recipients;
 }
 
-function mapHygieneKit(kit, kitMeta = null) {
-  if (!kit) return null;
-  const kitId = idOf(kit.hygieneKitId || kit._id || kit.id);
-  const count = Number(kit.count ?? kit.quantity) || 1;
-  const unitPrice = Number(kitMeta?.price ?? kit.unitPrice ?? 49);
+function mapHygieneKit(kit, kitMeta = null, items = [], pricing = null) {
+  const hasItems = Array.isArray(items) && items.length > 0;
+  const count = Number(kit?.count ?? kit?.quantity) || (hasItems ? 1 : 0);
+  const unitPrice = Number(kitMeta?.price ?? kit?.unitPrice ?? 49);
+  if (count <= 0 && (!pricing || (Number(pricing.hygieneKitTotal) || 0) <= 0)) {
+    return null;
+  }
+  const effectiveCount = count > 0 ? count : 1;
   return {
-    hygieneKitId: kitId,
-    title: kitMeta?.title || kit.title || 'Standard Safety & Hygiene Kit',
-    count,
-    quantity: count,
+    hygieneKitId: idOf(kit?.hygieneKitId || kit?._id || kit?.id) || 'default-hygiene-kit',
+    title: kitMeta?.title || kit?.title || 'Standard Safety & Hygiene Kit',
+    count: effectiveCount,
+    quantity: effectiveCount,
     unitPrice,
-    totalPrice: count * unitPrice,
-    isRequired: kitMeta?.isRequired !== undefined ? kitMeta.isRequired : (kit.isRequired !== false),
+    totalPrice: effectiveCount * unitPrice,
+    isRequired: kitMeta?.isRequired !== undefined ? kitMeta.isRequired : (kit?.isRequired !== false),
     isDefault: kitMeta?.isDefault !== undefined ? kitMeta.isDefault : true,
   };
 }
@@ -118,9 +130,13 @@ function mapBenefits(benefits = {}, extras = {}) {
     couponCode: benefits.couponCode || null,
     usePoints: Boolean(benefits.usePoints || benefits.useCredits),
     useCashback: Boolean(benefits.useCashback),
+    useWallet: benefits.useWallet !== false,
     membershipOptIn: Boolean(benefits.membershipOptIn),
     pointsBalance: extras.pointsBalance ?? extras.creditsBalance ?? 0,
     cashbackBalance: extras.cashbackBalance ?? 0,
+    walletBalance: extras.walletBalance ?? 0,
+    // Why a saved coupon is not discounting right now (e.g. cart fell below its minimum)
+    couponError: extras.couponError ?? null,
   };
 }
 
@@ -136,6 +152,8 @@ function mapPricing(pricing) {
       pointsDeduction: 0,
       cashbackDeduction: 0,
       grandTotal: 0,
+      walletDeduction: 0,
+      payableAmount: 0,
       savings: 0,
       earnPoints: 0,
       upsell: null,
@@ -154,6 +172,8 @@ function mapPricing(pricing) {
     pointsDeduction: pricing.pointsDeduction ?? pricing.creditsDeduction ?? 0,
     cashbackDeduction: pricing.cashbackDeduction ?? 0,
     grandTotal: pricing.grandTotal ?? 0,
+    walletDeduction: pricing.walletDeduction ?? 0,
+    payableAmount: pricing.payableAmount ?? pricing.grandTotal ?? 0,
     savings: pricing.savings ?? 0,
     earnPoints: pricing.earnPoints ?? 0,
     upsell: pricing.upsell
@@ -175,7 +195,7 @@ export function toCartDto(cart, extras = {}) {
     id: idOf(raw?._id || raw?.id),
     userId: idOf(raw?.userId),
     items,
-    hygieneKit: mapHygieneKit(raw?.hygieneKit, extras.hygieneKitMeta),
+    hygieneKit: mapHygieneKit(raw?.hygieneKit, extras.hygieneKitMeta, items, raw?.pricing),
     itemCount: items.reduce((sum, item) => sum + (item.quantity || 0), 0),
     recipients: buildRecipients(items),
     specialInstructions: raw?.specialInstructions ?? null,
